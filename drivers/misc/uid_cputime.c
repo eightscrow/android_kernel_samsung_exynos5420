@@ -14,6 +14,7 @@
  */
 
 #include <linux/atomic.h>
+#include <linux/cpufreq_times.h>
 #include <linux/err.h>
 #include <linux/hashtable.h>
 #include <linux/init.h>
@@ -163,6 +164,10 @@ static ssize_t uid_remove_write(struct file *file,
 		uid_start > uid_end) {
 		return -EINVAL;
 	}
+
+	/* Also remove uids from /proc/uid_time_in_state */
+	cpufreq_task_times_remove_uids(uid_start, uid_end);
+
 	mutex_lock(&uid_lock);
 
 	hash_for_each_safe(hash_table, bkt, node, tmp, uid_entry, hash) {
