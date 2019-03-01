@@ -138,22 +138,6 @@ static struct uid_entry *find_or_register_uid_locked(uid_t uid)
 	return uid_entry;
 }
 
-static bool freq_index_invalid(unsigned int index)
-{
-	unsigned int cpu;
-	struct cpu_freqs *freqs;
-
-	for_each_possible_cpu(cpu) {
-		freqs = all_freqs[cpu];
-		if (!freqs || index < freqs->offset ||
-		    freqs->offset + freqs->max_state <= index)
-			continue;
-		return freqs->freq_table[index - freqs->offset] ==
-			CPUFREQ_ENTRY_INVALID;
-	}
-	return true;
-}
-
 static void *uid_seq_start(struct seq_file *seq, loff_t *pos)
 {
 	if (*pos >= HASH_SIZE(uid_hash_table))
@@ -188,9 +172,6 @@ static int uid_time_in_state_seq_show(struct seq_file *m, void *v)
 				continue;
 			last_freqs = freqs;
 			for (i = 0; i < freqs->max_state; i++) {
-				if (freqs->freq_table[i] ==
-				    CPUFREQ_ENTRY_INVALID)
-					continue;
 				seq_printf(m, " %d", freqs->freq_table[i]);
 			}
 		}
@@ -203,8 +184,6 @@ static int uid_time_in_state_seq_show(struct seq_file *m, void *v)
 		if (uid_entry->max_state)
 			seq_printf(m, "%d:", uid_entry->uid);
 		for (i = 0; i < uid_entry->max_state; ++i) {
-			if (freq_index_invalid(i))
-				continue;
 			seq_printf(m, " %lu", (unsigned long)cputime_to_clock_t(
 					   uid_entry->time_in_state[i]));
 		}
@@ -376,8 +355,6 @@ int proc_time_in_state_show(struct seq_file *m, struct pid_namespace *ns,
 
 		seq_printf(m, "cpu%u\n", cpu);
 		for (i = 0; i < freqs->max_state; i++) {
-			if (freqs->freq_table[i] == CPUFREQ_ENTRY_INVALID)
-				continue;
 			cputime = 0;
 			if (freqs->offset + i < p->max_state &&
 			    p->time_in_state)
@@ -470,7 +447,7 @@ static int cpufreq_times_get_index(struct cpu_freqs *freqs, unsigned int freq)
 
 void cpufreq_times_create_policy(struct cpufreq_policy *policy)
 {
-	int cpu, index;
+	int cpu, index = 0;
 	unsigned int count = 0;
 	struct cpufreq_frequency_table *pos, *table;
 	struct cpu_freqs *freqs;
@@ -484,7 +461,8 @@ void cpufreq_times_create_policy(struct cpufreq_policy *policy)
 		return;
 
 	for (pos = table; pos->frequency != CPUFREQ_TABLE_END; pos++)
-		count++;
+		if (pos->frequency != CPUFREQ_ENTRY_INVALID)
+			count++;
 
 	tmp =  kzalloc(sizeof(*freqs) + sizeof(freqs->freq_table[0]) * count,
 		       GFP_KERNEL);
@@ -495,7 +473,8 @@ void cpufreq_times_create_policy(struct cpufreq_policy *policy)
 	freqs->max_state = count;
 
 	for (pos = table; pos->frequency != CPUFREQ_TABLE_END; pos++)
-		freqs->freq_table[pos - table] = pos->frequency;
+		if (pos->frequency != CPUFREQ_ENTRY_INVALID)
+			freqs->freq_table[index++] = pos->frequency;
 
 	index = cpufreq_times_get_index(freqs, policy->cur);
 	if (index >= 0)
