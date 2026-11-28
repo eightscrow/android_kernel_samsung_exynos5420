@@ -21,6 +21,7 @@
 #include <linux/sched.h>
 #include <linux/seq_file.h>
 #include <linux/slab.h>
+#include <linux/sort.h>
 #include <linux/spinlock.h>
 #include <linux/threads.h>
 
@@ -445,6 +446,14 @@ static int cpufreq_times_get_index(struct cpu_freqs *freqs, unsigned int freq)
 	return -1;
 }
 
+static int cpufreq_times_cmp_freq(const void *a, const void *b)
+{
+	unsigned int freq_a = *(const unsigned int *)a;
+	unsigned int freq_b = *(const unsigned int *)b;
+
+	return (freq_a > freq_b) - (freq_a < freq_b);
+}
+
 void cpufreq_times_create_policy(struct cpufreq_policy *policy)
 {
 	int cpu, index = 0;
@@ -475,6 +484,13 @@ void cpufreq_times_create_policy(struct cpufreq_policy *policy)
 	for (pos = table; pos->frequency != CPUFREQ_TABLE_END; pos++)
 		if (pos->frequency != CPUFREQ_ENTRY_INVALID)
 			freqs->freq_table[index++] = pos->frequency;
+
+	/*
+	 * Android reads each policy's frequencies in ascending order, while
+	 * some drivers, such as the Exynos IKS one, list them descending.
+	 */
+	sort(freqs->freq_table, count, sizeof(freqs->freq_table[0]),
+	     cpufreq_times_cmp_freq, NULL);
 
 	index = cpufreq_times_get_index(freqs, policy->cur);
 	if (index >= 0)
