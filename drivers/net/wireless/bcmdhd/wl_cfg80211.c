@@ -8811,6 +8811,14 @@ int wl_get_bss_info(struct bcm_cfg80211 *cfg, struct net_device *dev, uint8 *mac
 			bi->SNR, bi->phy_noise, akm_str, roam_count_str);
 	}
 
+	if (bss) {
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 9, 0))
+		cfg80211_put_bss(wiphy, bss);
+#else
+		cfg80211_put_bss(bss);
+#endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 9, 0) */
+	}
+
 	mutex_unlock(&cfg->usr_sync);
 	return 0;
 }
@@ -8901,6 +8909,11 @@ wl_notify_connect_status(struct bcm_cfg80211 *cfg, bcm_struct_cfgdev *cfgdev,
 					WLAN_CAPABILITY_ESS);
 				if (bss) {
 					cfg80211_unlink_bss(wiphy, bss);
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 9, 0))
+					cfg80211_put_bss(wiphy, bss);
+#else
+					cfg80211_put_bss(bss);
+#endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 9, 0) */
 				}
 			}
 
