@@ -278,6 +278,9 @@ struct kbase_va_region {
 #define KBASE_REG_DONT_NEED         (1ul << 20)
 #endif
 
+/* Owned by the kernel (JIT); user space must not free or alias it */
+#define KBASE_REG_NO_USER_FREE      (1ul << 22)
+
 #define KBASE_REG_ZONE_SAME_VA      KBASE_REG_ZONE(0)
 
 /* only used with 32-bit clients */
