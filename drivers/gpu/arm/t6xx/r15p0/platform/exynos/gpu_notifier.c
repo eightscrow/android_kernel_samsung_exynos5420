@@ -9,6 +9,7 @@
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software FoundatIon.
  */
+/* Modified for chagalllte on 2026-11-06. */
 
 /**
  * @file gpu_notifier.c
@@ -292,6 +293,10 @@ static int pm_callback_runtime_on(struct kbase_device *kbdev)
 	else
 #endif /* CONFIG_MALI_DVFS */
 		gpu_set_target_clk_vol(platform->cur_clock, false);
+
+#ifdef CONFIG_MALI_DVFS
+	gpu_pm_restart_dvfs_utilisation(kbdev);
+#endif /* CONFIG_MALI_DVFS */
 
 	return 0;
 }

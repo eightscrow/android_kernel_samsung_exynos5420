@@ -9,6 +9,7 @@
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software FoundatIon.
  */
+/* Modified for chagalllte on 2026-11-06. */
 
 /**
  * @file gpu_dvfs_handler.h
@@ -71,6 +72,9 @@ int gpu_dvfs_calculate_env_data(struct kbase_device *kbdev);
 int gpu_dvfs_calculate_env_data_ppmu(struct kbase_device *kbdev);
 int gpu_dvfs_utilization_init(struct kbase_device *kbdev);
 int gpu_dvfs_utilization_deinit(struct kbase_device *kbdev);
+
+/* gpu_integration_callbacks.c */
+void gpu_pm_restart_dvfs_utilisation(struct kbase_device *kbdev);
 
 /* gpu_pmqos.c */
 typedef enum {
