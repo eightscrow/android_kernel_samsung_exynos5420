@@ -17,6 +17,7 @@
 
 #include <linux/anon_inodes.h>
 #include <linux/atomic.h>
+#include <linux/capability.h>
 #include <linux/file.h>
 #include <linux/mutex.h>
 #include <linux/poll.h>
@@ -1351,6 +1352,10 @@ void kbase_tlstream_term(void)
 int kbase_tlstream_acquire(struct kbase_context *kctx, int *fd, u32 flags)
 {
 	u32 tlstream_enabled = TLSTREAM_ENABLED | flags;
+
+	/* The stream exposes kernel pointers of all contexts */
+	if (!capable(CAP_SYS_ADMIN))
+		return -EPERM;
 
 	if (0 == atomic_cmpxchg(&kbase_tlstream_enabled, 0, tlstream_enabled)) {
 		int rcode;
