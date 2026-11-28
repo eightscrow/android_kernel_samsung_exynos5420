@@ -642,8 +642,7 @@ static void usb_rx_complete(struct urb *urb)
 		if (ret < 0) {
 			mif_err("io device recv error (%d)\n", ret);
 			pr_urb("HDLC error", urb);
-			dev_kfree_skb_any(skb);
-			break;
+			reprocess_skb(pipe_data, skb);
 		}
 rx_submit:
 		if (urb->status == 0) {
