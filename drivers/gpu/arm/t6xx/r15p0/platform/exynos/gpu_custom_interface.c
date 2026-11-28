@@ -261,13 +261,13 @@ static ssize_t set_volt_table(struct device *dev, struct device_attribute *attr,
 	int max = 0; /* max DVFS level (100MHz) */
 	int min = 7; /* min DVFS level (600MHz) */
 	int i, tokens, rest, target;
-	int t[min - max];
+	int t[min - max + 1];
 	unsigned long flags;
 
 	kbdev = dev_get_drvdata(dev);
 	platform = (struct exynos_context *)kbdev->platform_context;
 
-	if ((tokens = read_into((int*)&t, min-max, buf, count)) < 0)
+	if ((tokens = read_into((int*)&t, min - max + 1, buf, count)) < 0)
 		return -EINVAL;
 
 	target = -1;
@@ -290,7 +290,7 @@ static ssize_t set_volt_table(struct device *dev, struct device_attribute *attr,
 		platform->table[target].voltage = t[1];
 	} else {
 		for (i = 0; i < tokens; i++) {
-			if ((rest = t[1] % GPU_VOLT_STEP) != 0)
+			if ((rest = t[i] % GPU_VOLT_STEP) != 0)
 				t[i] += GPU_VOLT_STEP - rest;
 
 			sanitize_min_max(t[i], GPU_MIN_VOLT, GPU_MAX_VOLT);
