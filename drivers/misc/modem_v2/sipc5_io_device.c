@@ -528,6 +528,13 @@ static int sipc5_hdr_parse_legacy_rfs(struct io_device *iod,
 	if (unlikely(ret))
 		return ret;
 
+	if (unlikely(hdr->len > UINT_MAX - sizeof(u32))) {
+		mif_err("%s: SIPC5 RFS len(%u) too long\n",
+			iod->name, hdr->len);
+		memset(hdr, 0x00, sizeof(struct header_data));
+		return -EBADMSG;
+	}
+
 	memset(&rfs_head, 0x00, sizeof(struct rfs_hdr));
 	/* packet length + rfs length - sipc5 hdr */
 	rfs_head.len = hdr->len + sizeof(u32)
