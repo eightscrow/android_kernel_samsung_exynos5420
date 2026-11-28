@@ -12,6 +12,7 @@
  * Boston, MA  02110-1301, USA.
  *
  */
+/* Modified for chagalllte on 2026-11-09. */
 
 
 
@@ -375,7 +376,7 @@ static int kbase_dispatch(struct kbase_context *kctx, void * const args, u32 arg
 
 			reg = kbase_mem_alloc(kctx, mem->va_pages,
 					mem->commit_pages, mem->extent,
-					&mem->flags, &mem->gpu_va);
+					&mem->flags, &mem->gpu_va, false);
 			mem->va_alignment = 0;
 
 			if (!reg)
