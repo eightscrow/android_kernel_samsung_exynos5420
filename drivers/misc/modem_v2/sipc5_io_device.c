@@ -777,14 +777,17 @@ static int sipc5_recv_demux_ipcloopback(struct io_device *iod,
 				struct link_device *ld, struct sk_buff *skb)
 {
 	struct sipc5_link_hdr *sipc5h = (struct sipc5_link_hdr *)skb->data;
+	unsigned hdr_len = sipc5_get_hdr_len(sipc5h);
 	struct sipc_main_hdr *ipc = (struct sipc_main_hdr *)(skb->data +
-			sipc5_get_hdr_len((struct sipc5_link_hdr *)skb->data));
+			hdr_len);
 	struct header_data *hdr = &fragdata(iod, ld)->h_data;
 	struct sipc5_link_hdr *frag_hdr = (struct sipc5_link_hdr *)hdr->hdr;
 	struct io_device *real_iod = skbpriv(skb)->real_iod;
 
 	/* if sipc_hdr valid & main_cmd is 0x91, 0x90 */
-	if (sipc5_start_valid(sipc5h) && sipc5h->ch == SIPC5_CH_ID_FMT_0
+	if (sipc5_start_valid(sipc5h)
+			&& skb->len >= hdr_len + sizeof(struct sipc_main_hdr)
+			&& sipc5h->ch == SIPC5_CH_ID_FMT_0
 			&& (ipc->main_cmd == 0x90 || ipc->main_cmd == 0x91)) {
 		if (real_iod)
 			frag_hdr->ch = SIPC5_CH_ID_FMT_9;
@@ -1331,9 +1334,11 @@ static long misc_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 
 static void check_ipc_loopback(struct io_device *iod, struct sk_buff *skb)
 {
+	struct sipc5_link_hdr *sipc5h;
 	struct sipc_main_hdr *ipc;
 	struct sk_buff *skb_bk;
 	struct link_device *ld = skbpriv(skb)->ld;
+	unsigned hdr_len;
 	int ret;
 
 
@@ -1341,8 +1346,14 @@ static void check_ipc_loopback(struct io_device *iod, struct sk_buff *skb)
 						|| iod->format != IPC_FMT)
 		return;
 
-	ipc = (struct sipc_main_hdr *)(skb->data + sipc5_get_hdr_len(
-					(struct sipc5_link_hdr *)skb->data));
+	sipc5h = (struct sipc5_link_hdr *)skb->data;
+	if (skb->len < SIPC5_HDR_LEN || !sipc5_start_valid(sipc5h))
+		return;
+	hdr_len = sipc5_get_hdr_len(sipc5h);
+	if (skb->len < hdr_len + sizeof(struct sipc_main_hdr))
+		return;
+
+	ipc = (struct sipc_main_hdr *)(skb->data + hdr_len);
 	if (ipc->main_cmd == 0x90) { /* loop-back */
 		int timeout;
 		skb_bk = skb_clone(skb, GFP_KERNEL);
