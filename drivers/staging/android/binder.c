@@ -14,6 +14,7 @@
  * GNU General Public License for more details.
  *
  */
+/* Modified for chagalllte on 2026-11-09, 2026-11-24. */
 
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
@@ -3348,6 +3349,7 @@ static long binder_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	struct binder_thread *thread;
 	unsigned int size = _IOC_SIZE(cmd);
 	void __user *ubuf = (void __user *)arg;
+	bool supported = true;
 
 	/*pr_info("binder_ioctl: %d:%d %x %lx\n", proc->pid, current->pid, cmd, arg);*/
 
@@ -3471,6 +3473,10 @@ static long binder_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		}
 		break;
 	default:
+		binder_debug(BINDER_DEBUG_USER_ERROR,
+			     "%d:%d unsupported ioctl %x\n",
+			     proc->pid, current->pid, cmd);
+		supported = false;
 		ret = -EINVAL;
 		goto err;
 	}
@@ -3480,7 +3486,7 @@ err:
 		thread->looper &= ~BINDER_LOOPER_STATE_NEED_RETURN;
 	binder_unlock(__func__);
 	wait_event_interruptible(binder_user_error_wait, binder_stop_on_user_error < 2);
-	if (ret && ret != -ERESTARTSYS)
+	if (ret && ret != -ERESTARTSYS && supported)
 		pr_info("%d:%d ioctl %x %lx returned %d\n", proc->pid, current->pid, cmd, arg, ret);
 err_unlocked:
 	trace_binder_ioctl_done(ret);
