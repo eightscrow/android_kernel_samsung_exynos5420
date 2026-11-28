@@ -26,6 +26,7 @@
  *
  * $Id: dhd.h 637878 2016-05-16 04:44:38Z $
  */
+/* Modified for chagalllte on 2026-11-09. */
 
 /****************
  * Common types *
@@ -177,7 +178,7 @@ typedef struct reorder_info {
 	uint8 cur_idx;
 	uint8 exp_idx;
 	uint8 max_idx;
-	uint8 pend_pkts;
+	uint16 pend_pkts;
 } reorder_info_t;
 
 #ifdef DHDTCPACK_SUPPRESS
