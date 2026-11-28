@@ -87,7 +87,7 @@ static gpu_attribute gpu_config_attributes[] = {
 #ifdef CONFIG_SUPPORT_WQXGA
 	{GPU_MIN_CLOCK, 100},
 	{GPU_MIN_CLOCK_LIMIT, 100},
-	{GPU_DVFS_START_CLOCK, 177},
+	{GPU_DVFS_START_CLOCK, 266},
 #else
 	{GPU_MIN_CLOCK, 100},
 	{GPU_MIN_CLOCK_LIMIT, 100},
