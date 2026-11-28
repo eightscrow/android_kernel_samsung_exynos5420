@@ -1243,7 +1243,23 @@ _dhd_pno_get_for_batch(dhd_pub_t *dhd, char *buf, int bufsize, int reason)
 				plbestnet->version, PFN_SCANRESULT_VERSION));
 			goto exit;
 		}
+		/* the response must fit in the buffer it was read into */
+		if (plbestnet->count > (PNO_BESTNET_LEN -
+			OFFSETOF(wl_pfn_lscanresults_t, netinfo)) / sizeof(wl_pfn_lnet_info_t)) {
+			err = BCME_ERROR;
+			DHD_ERROR(("bestnet count(%d) exceeds the response buffer\n",
+				plbestnet->count));
+			goto exit;
+		}
 		plnetinfo = plbestnet->netinfo;
+		for (i = 0; i < plbestnet->count; i++) {
+			if (plnetinfo[i].pfnsubnet.SSID_len > DOT11_MAX_SSID_LEN) {
+				err = BCME_ERROR;
+				DHD_ERROR(("bestnet SSID length(%d) is too long\n",
+					plnetinfo[i].pfnsubnet.SSID_len));
+				goto exit;
+			}
+		}
 		for (i = 0; i < plbestnet->count; i++) {
 			pbestnet_entry = (dhd_pno_bestnet_entry_t *)
 			MALLOC(dhd->osh, BESTNET_ENTRY_SIZE);
