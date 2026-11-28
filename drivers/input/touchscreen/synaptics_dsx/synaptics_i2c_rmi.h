@@ -17,6 +17,7 @@
  * GNU General Public License for more details.
  *
  */
+/* Modified by eightscrow on 2026-11-25. */
 #ifndef _SYNAPTICS_RMI4_H_
 #define _SYNAPTICS_RMI4_H_
 
@@ -985,6 +986,13 @@ struct synaptics_rmi4_data {
 	unsigned char button_0d_enabled;
 #ifdef CONFIG_TOUCHSCREEN_SYNAPTICS_WAKE_GESTURES
 	unsigned char wake_gesture_enabled;
+	spinlock_t wake_gesture_lock;
+	bool screen_off;
+	bool wake_irq_armed;
+	bool wake_tap_counted;
+	bool skip_wake_press;
+	unsigned long last_tap_jiffies;
+	struct notifier_block fb_notif;
 #endif
 	unsigned char full_pm_cycle;
 	unsigned char num_of_rx;
