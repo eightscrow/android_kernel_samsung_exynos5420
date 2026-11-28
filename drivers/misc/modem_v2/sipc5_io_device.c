@@ -1151,8 +1151,7 @@ static int misc_release(struct inode *inode, struct file *filp)
 			if (hdr->frag_len > 0) {
 				mif_err("fragdata should be cleared.(%d)\n",
 								hdr->frag_len);
-				memset(fragdata(iod, ld),
-					0x00, sizeof(struct fragmented_data));
+				memset(hdr, 0x00, sizeof(struct header_data));
 			}
 			if (ld->terminate_comm)
 				ld->terminate_comm(ld, iod);
