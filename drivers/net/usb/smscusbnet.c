@@ -17,6 +17,7 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
+/* Modified for chagalllte on 2026-11-24. */
 
 /*
  * This is a generic "USB networking" framework that works with several
@@ -1824,7 +1825,7 @@ smscusbnet_probe (struct usb_interface *udev, const struct usb_device_id *prod)
 	status = -ENOMEM;
 
 	sprintf(version,"%lX.%02lX.%02lX", (DRIVER_VERSION>>16),(DRIVER_VERSION>>8)&0xFF,(DRIVER_VERSION&0xFFUL));
-	printk("Driver smscusbnet.ko verison %s, built on %s, %s\n",version, __TIME__, __DATE__);
+	printk("Driver smscusbnet.ko verison %s\n", version);
 
 	// set up our own records
 	net = alloc_etherdev(sizeof(*dev));

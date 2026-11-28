@@ -19,6 +19,7 @@
  ***************************************************************************
  * File: smsc9500.c
  ***************************************************************************/
+/* Modified for chagalllte on 2026-11-24. */
 
 #ifndef __KERNEL__
 #	define __KERNEL__
@@ -2867,7 +2868,8 @@ static int smsc9500_private_ioctl(PADAPTER_DATA  privateData, struct usbnet *dev
 		ioctlData->Data[10]=privateData->bPhyRev;
 		ioctlData->Data[11]=privateData->dwLinkSpeed;
 		ioctlData->Data[12] = privateData->eepromSize / 128; //Unit is 128B
-		sprintf(ioctlData->Strng1,"%s, %s",__DATE__,__TIME__);
+		sprintf(ioctlData->Strng1, "%lX.%02lX.%02lX",
+			(DRIVER_VERSION>>16),(DRIVER_VERSION>>8)&0xFF,(DRIVER_VERSION&0xFFUL));
 
 		success=TRUE;
 		break;
@@ -3440,7 +3442,7 @@ static int smsc9500_bind(struct usbnet *dev, struct usb_interface *intf)
 
 	sprintf(version,"%lX.%02lX.%02lX",
 		(DRIVER_VERSION>>16),(DRIVER_VERSION>>8)&0xFF,(DRIVER_VERSION&0xFFUL));
-	SMSC_TRACE(DBG_INIT,"Driver smsc9500.ko verison %s, built on %s, %s",version, __TIME__, __DATE__);
+	SMSC_TRACE(DBG_INIT, "Driver smsc9500.ko verison %s", version);
 
 	ret=smscusbnet_get_endpoints(dev,intf);
 	if (ret<0)
