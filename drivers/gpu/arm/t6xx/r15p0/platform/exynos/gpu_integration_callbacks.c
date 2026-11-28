@@ -977,23 +977,26 @@ void gpu_pm_metrics_term(void *dev)
 }
 #endif
 
-/* caller needs to hold kbdev->pm.backend.metrics.lock before calling this function */
+/* Takes kbdev->pm.backend.metrics.lock; called with gpu_dvfs_spinlock held */
 #ifdef CONFIG_MALI_DVFS
 int gpu_pm_get_dvfs_utilisation(struct kbase_device *kbdev, int *util_gl_share, int util_cl_share[2])
 {
 	unsigned long flags;
 	int utilisation = 0;
+	u32 time_busy, time_idle;
 #if !defined(CONFIG_MALI_SEC_CL_BOOST)
+	u32 busy_gl, busy_cl[2];
 	int busy;
 #else
 	int compute_time = 0, vertex_time = 0, fragment_time = 0, total_time = 0, compute_time_rate = 0;
 #endif
 
-	ktime_t now = ktime_get();
+	ktime_t now;
 	ktime_t diff;
 
 	KBASE_DEBUG_ASSERT(kbdev != NULL);
 	spin_lock_irqsave(&kbdev->pm.backend.metrics.lock, flags);
+	now = ktime_get();
 	diff = ktime_sub(now, kbdev->pm.backend.metrics.time_period_start);
 
 	if (kbdev->pm.backend.metrics.gpu_active) {
@@ -1009,8 +1012,26 @@ int gpu_pm_get_dvfs_utilisation(struct kbase_device *kbdev, int *util_gl_share, 
 		kbdev->pm.backend.metrics.time_idle += (u32) (ktime_to_ns(diff) >> KBASE_PM_TIME_SHIFT);
 		kbdev->pm.backend.metrics.time_period_start = now;
 	}
+
+	time_busy = kbdev->pm.backend.metrics.time_busy;
+	time_idle = kbdev->pm.backend.metrics.time_idle;
+	kbdev->pm.backend.metrics.time_idle = 0;
+	kbdev->pm.backend.metrics.time_busy = 0;
+#if !defined(CONFIG_MALI_SEC_CL_BOOST)
+	busy_gl = kbdev->pm.backend.metrics.busy_gl;
+	busy_cl[0] = kbdev->pm.backend.metrics.busy_cl[0];
+	busy_cl[1] = kbdev->pm.backend.metrics.busy_cl[1];
+	kbdev->pm.backend.metrics.busy_cl[0] = 0;
+	kbdev->pm.backend.metrics.busy_cl[1] = 0;
+	kbdev->pm.backend.metrics.busy_gl = 0;
+#else
+	compute_time = atomic_xchg(&kbdev->pm.backend.metrics.time_compute_jobs, 0);
+	vertex_time = atomic_xchg(&kbdev->pm.backend.metrics.time_vertex_jobs, 0);
+	fragment_time = atomic_xchg(&kbdev->pm.backend.metrics.time_fragment_jobs, 0);
+#endif
 	spin_unlock_irqrestore(&kbdev->pm.backend.metrics.lock, flags);
-	if (kbdev->pm.backend.metrics.time_idle + kbdev->pm.backend.metrics.time_busy == 0) {
+
+	if (time_idle + time_busy == 0) {
 		/* No data - so we return NOP */
 		utilisation = -1;
 #if !defined(CONFIG_MALI_SEC_CL_BOOST)
@@ -1021,27 +1042,20 @@ int gpu_pm_get_dvfs_utilisation(struct kbase_device *kbdev, int *util_gl_share, 
 			util_cl_share[1] = -1;
 		}
 #endif
-		goto out;
+		return utilisation;
 	}
 
-	utilisation = (100 * kbdev->pm.backend.metrics.time_busy) /
-			(kbdev->pm.backend.metrics.time_idle +
-			 kbdev->pm.backend.metrics.time_busy);
+	utilisation = (100 * time_busy) / (time_idle + time_busy);
 
 #if !defined(CONFIG_MALI_SEC_CL_BOOST)
-	busy = kbdev->pm.backend.metrics.busy_gl +
-		kbdev->pm.backend.metrics.busy_cl[0] +
-		kbdev->pm.backend.metrics.busy_cl[1];
+	busy = busy_gl + busy_cl[0] + busy_cl[1];
 
 	if (busy != 0) {
 		if (util_gl_share)
-			*util_gl_share =
-				(100 * kbdev->pm.backend.metrics.busy_gl) / busy;
+			*util_gl_share = (100 * busy_gl) / busy;
 		if (util_cl_share) {
-			util_cl_share[0] =
-				(100 * kbdev->pm.backend.metrics.busy_cl[0]) / busy;
-			util_cl_share[1] =
-				(100 * kbdev->pm.backend.metrics.busy_cl[1]) / busy;
+			util_cl_share[0] = (100 * busy_cl[0]) / busy;
+			util_cl_share[1] = (100 * busy_cl[1]) / busy;
 		}
 	} else {
 		if (util_gl_share)
@@ -1054,9 +1068,6 @@ int gpu_pm_get_dvfs_utilisation(struct kbase_device *kbdev, int *util_gl_share, 
 #endif
 
 #ifdef CONFIG_MALI_SEC_CL_BOOST
-	compute_time = atomic_read(&kbdev->pm.backend.metrics.time_compute_jobs);
-	vertex_time = atomic_read(&kbdev->pm.backend.metrics.time_vertex_jobs);
-	fragment_time = atomic_read(&kbdev->pm.backend.metrics.time_fragment_jobs);
 	total_time = compute_time + vertex_time + fragment_time;
 
 #if 0
@@ -1078,21 +1089,7 @@ int gpu_pm_get_dvfs_utilisation(struct kbase_device *kbdev, int *util_gl_share, 
 	} else
 		kbdev->pm.backend.metrics.is_full_compute_util = false;
 #endif
- out:
 
-	spin_lock_irqsave(&kbdev->pm.backend.metrics.lock, flags);
-	kbdev->pm.backend.metrics.time_idle = 0;
-	kbdev->pm.backend.metrics.time_busy = 0;
-#if !defined(CONFIG_MALI_SEC_CL_BOOST)
-	kbdev->pm.backend.metrics.busy_cl[0] = 0;
-	kbdev->pm.backend.metrics.busy_cl[1] = 0;
-	kbdev->pm.backend.metrics.busy_gl = 0;
-#else
-	atomic_set(&kbdev->pm.backend.metrics.time_compute_jobs, 0);
-	atomic_set(&kbdev->pm.backend.metrics.time_vertex_jobs, 0);
-	atomic_set(&kbdev->pm.backend.metrics.time_fragment_jobs, 0);
-#endif
-	spin_unlock_irqrestore(&kbdev->pm.backend.metrics.lock, flags);
 	return utilisation;
 }
 #endif /* CONFIG_MALI_DVFS */
