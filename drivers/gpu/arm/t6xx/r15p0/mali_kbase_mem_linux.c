@@ -1782,6 +1782,10 @@ static int kbase_cpu_vm_fault(struct vm_area_struct *vma, struct vm_fault *vmf)
 	if (rel_pgoff >= map->alloc->nents)
 		goto locked_bad_fault;
 
+	/* Imported user pages are never exposed through a CPU mapping */
+	if (map->alloc->type == KBASE_MEM_TYPE_IMPORTED_USER_BUF)
+		goto locked_bad_fault;
+
 	/* Fault on access to DONT_NEED regions */
 	if (map->alloc->reg && (map->alloc->reg->flags & KBASE_REG_DONT_NEED))
 		goto locked_bad_fault;
@@ -2105,6 +2109,8 @@ static int kbasep_reg_mmap(struct kbase_context *kctx,
 
 	/* adjust down nr_pages to what we have physically */
 	*nr_pages = kbase_reg_current_backed_size(reg);
+	if (reg->cpu_alloc->type == KBASE_MEM_TYPE_IMPORTED_USER_BUF)
+		*nr_pages = 0;
 
 	if (kbase_gpu_mmap(kctx, reg, vma->vm_start + *aligned_offset,
 						reg->nr_pages, 1) != 0) {
@@ -2231,6 +2237,12 @@ int kbase_mmap(struct file *file, struct vm_area_struct *vma)
 				err = -EPERM;
 				dev_err(dev, "%s:%d inconsistent VM flags\n",
 					__FILE__, __LINE__);
+				goto out_unlock;
+			}
+
+			if (reg->cpu_alloc->type ==
+					KBASE_MEM_TYPE_IMPORTED_USER_BUF) {
+				err = -EINVAL;
 				goto out_unlock;
 			}
 
