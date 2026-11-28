@@ -113,7 +113,9 @@ static struct uid_entry *find_or_register_uid_locked(uid_t uid)
 
 	uid_entry = find_uid_entry_locked(uid);
 	if (uid_entry) {
-		if (uid_entry->max_state == max_state)
+		unsigned int old_max_state = uid_entry->max_state;
+
+		if (old_max_state == max_state)
 			return uid_entry;
 		/* uid_entry->time_in_state is too small to track all freqs, so
 		 * expand it.
@@ -121,10 +123,12 @@ static struct uid_entry *find_or_register_uid_locked(uid_t uid)
 		temp = __krealloc(uid_entry, alloc_size, GFP_ATOMIC);
 		if (!temp)
 			return uid_entry;
-		temp->max_state = max_state;
-		memset(temp->time_in_state + uid_entry->max_state, 0,
-		       (max_state - uid_entry->max_state) *
+		memset(temp->time_in_state + old_max_state, 0,
+		       (max_state - old_max_state) *
 		       sizeof(uid_entry->time_in_state[0]));
+		/* Clear the new slots before readers can see their count. */
+		smp_wmb();
+		temp->max_state = max_state;
 		if (temp != uid_entry) {
 			hlist_replace_rcu(&uid_entry->hash, &temp->hash);
 			kfree_rcu(uid_entry, rcu);
@@ -193,13 +197,17 @@ static int uid_time_in_state_seq_show(struct seq_file *m, void *v)
 	rcu_read_lock();
 
 	hlist_for_each_entry_rcu_new(uid_entry, (struct hlist_head *)v, hash) {
-		if (uid_entry->max_state)
+		unsigned int max_state = READ_ONCE(uid_entry->max_state);
+
+		/* Pairs with the smp_wmb() in find_or_register_uid_locked(). */
+		smp_rmb();
+		if (max_state)
 			seq_printf(m, "%d:", uid_entry->uid);
-		for (i = 0; i < uid_entry->max_state; ++i) {
+		for (i = 0; i < max_state; ++i) {
 			seq_printf(m, " %lu", (unsigned long)cputime_to_clock_t(
 					   uid_entry->time_in_state[i]));
 		}
-		if (uid_entry->max_state)
+		if (max_state)
 			seq_putc(m, '\n');
 	}
 
