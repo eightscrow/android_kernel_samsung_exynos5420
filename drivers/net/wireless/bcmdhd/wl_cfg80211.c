@@ -9521,7 +9521,7 @@ static s32 wl_update_bss_info(struct bcm_cfg80211 *cfg, struct net_device *ndev,
 	}
 
 	tim = bcm_parse_tlvs(ie, ie_len, WLAN_EID_TIM);
-	if (tim) {
+	if (tim && tim->len >= 2) {
 		dtim_period = tim->data[1];
 	} else {
 		/*
