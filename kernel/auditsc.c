@@ -69,6 +69,7 @@
 #include <linux/fs_struct.h>
 #include <linux/uaccess.h>
 #include <linux/compat.h>
+#include <linux/moduleparam.h>
 
 #include "audit.h"
 
@@ -94,6 +95,10 @@ int audit_n_rules = 1;
 
 /* determines whether we collect data for signals sent */
 int audit_signals;
+
+static bool syscall_audit;
+module_param(syscall_audit, bool, 0644);
+MODULE_PARM_DESC(syscall_audit, "Give new tasks a syscall audit context");
 
 struct audit_cap_data {
 	kernel_cap_t		permitted;
@@ -1092,6 +1097,12 @@ int audit_alloc(struct task_struct *tsk)
 
 	if (likely(!audit_ever_enabled))
 		return 0; /* Return if not auditing. */
+
+	/* The flag is copied from the parent and would keep the slow path. */
+	if (!syscall_audit) {
+		clear_tsk_thread_flag(tsk, TIF_SYSCALL_AUDIT);
+		return 0;
+	}
 
 	state = audit_filter_task(tsk, &key);
 	if (state == AUDIT_DISABLED)
