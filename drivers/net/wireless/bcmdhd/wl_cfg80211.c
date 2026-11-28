@@ -1363,7 +1363,7 @@ static chanspec_t wl_cfg80211_get_shared_freq(struct wiphy *wiphy)
 		return wl_ch_host_to_driver(WL_P2P_TEMP_CHAN);
 	}
 
-
+	mutex_lock(&cfg->usr_sync);
 	*(u32 *) cfg->extra_buf = htod32(WL_EXTRA_BUF_MAX);
 	if ((err = wldev_ioctl(dev, WLC_GET_BSS_INFO, cfg->extra_buf,
 		WL_EXTRA_BUF_MAX, false))) {
@@ -1376,6 +1376,7 @@ static chanspec_t wl_cfg80211_get_shared_freq(struct wiphy *wiphy)
 
 			WL_DBG(("Valid BSS Found. chanspec:%d \n", chspec));
 	}
+	mutex_unlock(&cfg->usr_sync);
 	return chspec;
 }
 
@@ -8587,18 +8588,22 @@ int wl_get_bss_info(struct bcm_cfg80211 *cfg, struct net_device *dev, uint8 *mac
 
 	strncpy(cfg->bss_info, "x x x x x x x x x x x x x", GET_BSS_INFO_LEN);
 
+	mutex_lock(&cfg->usr_sync);
+
 	*(u32 *) cfg->extra_buf = htod32(WL_EXTRA_BUF_MAX);
 
 	err = wldev_ioctl(dev, WLC_GET_BSS_INFO, cfg->extra_buf, WL_EXTRA_BUF_MAX, false);
 	if (unlikely(err)) {
 		WL_ERR(("Could not get bss info %d\n", err));
 		cfg->roam_count = 0;
+		mutex_unlock(&cfg->usr_sync);
 		return -1;
 	}
 
 	if (!mac) {
 		WL_ERR(("mac is null \n"));
 		cfg->roam_count = 0;
+		mutex_unlock(&cfg->usr_sync);
 		return -1;
 	}
 
@@ -8806,7 +8811,7 @@ int wl_get_bss_info(struct bcm_cfg80211 *cfg, struct net_device *dev, uint8 *mac
 			bi->SNR, bi->phy_noise, akm_str, roam_count_str);
 	}
 
-
+	mutex_unlock(&cfg->usr_sync);
 	return 0;
 }
 
@@ -9286,10 +9291,12 @@ static s32 wl_get_assoc_ies(struct bcm_cfg80211 *cfg, struct net_device *ndev)
 #endif /* QOS_MAP_SET */
 
 	WL_DBG(("Enter \n"));
+	mutex_lock(&cfg->usr_sync);
 	err = wldev_iovar_getbuf(ndev, "assoc_info", NULL, 0, cfg->extra_buf,
 		WL_ASSOC_INFO_MAX, NULL);
 	if (unlikely(err)) {
 		WL_ERR(("could not get assoc info (%d)\n", err));
+		mutex_unlock(&cfg->usr_sync);
 		return err;
 	}
 	memcpy(&assoc_info, cfg->extra_buf, sizeof(wl_assoc_info_t));
@@ -9384,6 +9391,7 @@ exit:
 			err, assoc_info.req_len, assoc_info.resp_len,
 			conn_info->req_ie_len, conn_info->resp_ie_len));
 	}
+	mutex_unlock(&cfg->usr_sync);
 	return err;
 }
 
