@@ -1144,6 +1144,26 @@ static void swap_key_to_BE(struct wl_wsec_key *key)
 	key->iv_initialized = dtoh32(key->iv_initialized);
 }
 
+/* Smallest attribute body that wl_validate_wps_ie() reads for this id */
+static u16
+wl_wps_attr_min_len(u16 subelt_id)
+{
+	switch (subelt_id) {
+	case WPS_ID_VERSION:
+	case WPS_ID_REQ_TYPE:
+		return 1;
+	case WPS_ID_CONFIG_METHODS:
+	case WPS_ID_DEVICE_PWD_ID:
+	case WPS_ID_SELECTED_REGISTRAR_CONFIG_METHODS:
+		return 2;
+	case WPS_ID_PRIM_DEV_TYPE:
+	case WPS_ID_REQ_DEV_TYPE:
+		return 8;
+	default:
+		return 0;
+	}
+}
+
 /* Dump the contents of the encoded wps ie buffer and get pbc value */
 static void
 wl_validate_wps_ie(char *wps_ie, s32 wps_ie_len, bool *pbc)
@@ -1159,9 +1179,10 @@ wl_validate_wps_ie(char *wps_ie, s32 wps_ie_len, bool *pbc)
 		WL_ERR(("invalid argument : NULL\n"));
 		return;
 	}
-	len = (u16)wps_ie[TLV_LEN_OFF];
+	len = (u8)wps_ie[TLV_LEN_OFF];
 
-	if (len > wps_ie_len) {
+	/* the IE body must hold the OUI and type and fit in the buffer */
+	if (len < 4 || len > wps_ie_len - TLV_HDR_LEN) {
 		WL_ERR(("invalid length len %d, wps ie len %d\n", len, wps_ie_len));
 		return;
 	}
@@ -1189,7 +1210,9 @@ wl_validate_wps_ie(char *wps_ie, s32 wps_ie_len, bool *pbc)
 		WL_DBG((" subel=%p, subelt_id=0x%x subelt_len=%u\n",
 			subel, subelt_id, subelt_len));
 
-		if (subelt_id == WPS_ID_VERSION) {
+		if (subelt_len < wl_wps_attr_min_len(subelt_id)) {
+			WL_DBG(("  short attr 0x%x\n", subelt_id));
+		} else if (subelt_id == WPS_ID_VERSION) {
 			WL_DBG(("  attr WPS_ID_VERSION: %u\n", *subel));
 		} else if (subelt_id == WPS_ID_REQ_TYPE) {
 			WL_DBG(("  attr WPS_ID_REQ_TYPE: %u\n", *subel));
