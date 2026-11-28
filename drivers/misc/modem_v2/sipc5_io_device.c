@@ -501,8 +501,12 @@ static int sipc5_hdr_parse_fragment_continue(struct io_device *iod,
 		return 0;
 	}
 
-	if (hdr->len < hdr->frag_len)
-		panic("HSIC - fail sip5.0 framming\n");
+	if (unlikely(hdr->len < hdr->frag_len)) {
+		mif_err("%s: SIPC5 frag overrun (frag_len=%u, len=%u)\n",
+			iod->name, hdr->frag_len, hdr->len);
+		memset(hdr, 0x00, sizeof(struct header_data));
+		return -EBADMSG;
+	}
 
 	mif_info("frag_len=%u, len=%u\n", hdr->frag_len, hdr->len);
 
@@ -546,8 +550,12 @@ static int sipc5_hdr_parse_legacy_rfs_continue(struct io_device *iod,
 		hdr->frag_len = 0;
 	}
 
-	if (hdr->len < hdr->frag_len)
-		panic("HSIC - fail sip5.0 framming\n");
+	if (unlikely(hdr->len < hdr->frag_len)) {
+		mif_err("%s: SIPC5 frag overrun (frag_len=%u, len=%u)\n",
+			iod->name, hdr->frag_len, hdr->len);
+		memset(hdr, 0x00, sizeof(struct header_data));
+		return -EBADMSG;
+	}
 
 	return 0;
 }
@@ -1486,7 +1494,8 @@ continue_multiframe:
 	mif_debug("%s: data:%d count:%d copied:%d qlen:%d\n",
 				iod->name, len, count, copied, rxq->qlen);
 
-	if (skb->len)
+	/* Do not keep the rest of a frame the parser has dropped */
+	if (skb->len && status >= 0)
 		skb_queue_head(rxq, skb);
 	else
 		dev_kfree_skb_any(skb);
