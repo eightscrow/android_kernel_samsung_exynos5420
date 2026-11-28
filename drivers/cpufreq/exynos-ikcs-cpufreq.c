@@ -123,6 +123,7 @@ DEFINE_PER_CPU(cluster_type, cpu_cur_cluster);
 static struct pm_qos_request boot_min_cpu_qos;
 static struct pm_qos_request boot_max_cpu_qos;
 static struct pm_qos_request min_cpu_qos;
+static DEFINE_MUTEX(min_cpu_qos_lock);
 static struct pm_qos_request max_cpu_qos;
 #ifdef CONFIG_ARM_EXYNOS5420_BUS_DEVFREQ
 static struct pm_qos_request min_int_qos;
@@ -949,6 +950,21 @@ static ssize_t show_max_freq(struct kobject *kobj,
 	return sprintf(buf, "%u\n", (unsigned int)pm_qos_request(PM_QOS_CPU_FREQ_MAX));
 }
 
+static void set_min_cpu_qos(int input)
+{
+	mutex_lock(&min_cpu_qos_lock);
+	if (input <= (int)freq_min[CA7]) {
+		if (pm_qos_request_active(&min_cpu_qos))
+			pm_qos_remove_request(&min_cpu_qos);
+	} else {
+		if (pm_qos_request_active(&min_cpu_qos))
+			pm_qos_update_request(&min_cpu_qos, input);
+		else
+			pm_qos_add_request(&min_cpu_qos, PM_QOS_CPU_FREQ_MIN, input);
+	}
+	mutex_unlock(&min_cpu_qos_lock);
+}
+
 static ssize_t store_min_freq(struct kobject *kobj, struct attribute *attr,
 			      const char *buf, size_t count)
 {
@@ -966,15 +982,7 @@ static ssize_t store_min_freq(struct kobject *kobj, struct attribute *attr,
 	if (input > 0)
 		input = min(input, (int)freq_max[CA15]);
 
-	if (input <= (int)freq_min[CA7]) {
-		if (pm_qos_request_active(&min_cpu_qos))
-			pm_qos_update_request(&min_cpu_qos, freq_min[CA7]);
-	} else {
-		if (pm_qos_request_active(&min_cpu_qos))
-			pm_qos_update_request(&min_cpu_qos, input);
-		else
-			pm_qos_add_request(&min_cpu_qos, PM_QOS_CPU_FREQ_MIN, input);
-	}
+	set_min_cpu_qos(input);
 
 	return count;
 }
@@ -1031,15 +1039,7 @@ static ssize_t store_cpufreq_self_discharging(struct kobject *kobj, struct attri
 	if (input > 0)
 		input = min(input, (int)freq_max[CA15]);
 
-	if (input <= (int)freq_min[CA7]) {
-		if (pm_qos_request_active(&min_cpu_qos))
-			pm_qos_update_request(&min_cpu_qos, freq_min[CA7]);
-	} else {
-		if (pm_qos_request_active(&min_cpu_qos))
-			pm_qos_update_request(&min_cpu_qos, input);
-		else
-			pm_qos_add_request(&min_cpu_qos, PM_QOS_CPU_FREQ_MIN, input);
-	}
+	set_min_cpu_qos(input);
 
 	return count;
 }
@@ -1515,7 +1515,6 @@ static int __init exynos_cpufreq_init(void)
 		goto err_cpufreq;
 	}
 
-	pm_qos_add_request(&min_cpu_qos, PM_QOS_CPU_FREQ_MIN, freq_min[CA7]);
 	pm_qos_add_request(&max_cpu_qos, PM_QOS_CPU_FREQ_MAX, freq_max[CA15]);
 
 	pm_qos_add_notifier(PM_QOS_CPU_FREQ_MIN, &exynos_min_qos_notifier);
