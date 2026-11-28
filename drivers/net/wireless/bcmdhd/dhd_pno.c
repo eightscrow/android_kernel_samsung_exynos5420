@@ -513,7 +513,8 @@ _dhd_pno_convert_format(dhd_pub_t *dhd, struct dhd_pno_batch_params *params_batc
 				bcm_ether_ntoa((const struct ether_addr *)&iter->BSSID, eabuf));
 				nleftsize -= nreadsize;
 				/* SSID */
-				bp += nreadsize = sprintf(bp, "ssid=%s\n", iter->SSID);
+				bp += nreadsize = sprintf(bp, "ssid=%.*s\n", iter->SSID_len,
+					iter->SSID);
 				nleftsize -= nreadsize;
 				/* channel */
 				bp += nreadsize = sprintf(bp, "freq=%d\n",
