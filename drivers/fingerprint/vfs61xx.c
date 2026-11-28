@@ -102,9 +102,6 @@ struct vfsspi_devData {
 	unsigned int ocp_irq;
 	unsigned int ocp_en;
 	struct wake_lock ocp_wake_lock;
-	struct work_struct work_debug;
-	struct workqueue_struct *wq_dbg;
-	struct timer_list dbg_timer;
 	bool tz_mode;
 	struct pinctrl *p;
 	unsigned int irqpincon;
@@ -121,8 +118,6 @@ struct vfsspi_devData *g_data;
 /* The coefficient which is multiplying with value retrieved from the
  * VFSSPI_IOCTL_SET_CLK IOCTL command for getting the final baud rate. */
 #define BAUD_RATE_COEF  1000
-
-#define VFSSPI_DEBUG_TIMER_SEC	(10 * HZ)
 
 #define DRDY_IRQ_ENABLE	1
 #define DRDY_IRQ_DISABLE	0
@@ -1495,60 +1490,6 @@ static struct device_attribute *fp_attrs[] = {
 };
 #endif
 
-static void vfsspi_work_func_debug(struct work_struct *work)
-{
-	if (g_data->ocp_pin)
-		pr_info("%s ocp state: %d, ocp pin: %d\n"
-			"%s ldo pin 3.3v: %d, ldo pin 1.8v: %d, sleep pin: %d, tz_mode: %d\n",
-			__func__, g_data->ocp_state,
-			gpio_get_value(g_data->ocp_pin),
-			__func__,
-			gpio_get_value(g_data->ldo_pin_33v),
-			gpio_get_value(g_data->ldo_pin_18v),
-			gpio_get_value(g_data->sleepPin),
-			g_data->tz_mode);
-	else {
-		if (g_data->ocp_en)
-			pr_info("%s ocp state: %d, ocp en: %d\n"
-				"%s ldo pin 3.3v: %d, ldo pin 1.8v: %d, sleep pin: %d, tz_mode: %d\n",
-				__func__, g_data->ocp_state,
-				gpio_get_value(g_data->ocp_en),
-				__func__,
-				gpio_get_value(g_data->ldo_pin_33v),
-				gpio_get_value(g_data->ldo_pin_18v),
-				gpio_get_value(g_data->sleepPin),
-				g_data->tz_mode);
-		else
-			pr_info("%s ocp state: %d\n"
-				"%s ldo pin 3.3v: %d, ldo pin 1.8v: %d, sleep pin: %d, tz_mode: %d\n",
-				__func__, g_data->ocp_state,
-				__func__,
-				gpio_get_value(g_data->ldo_pin_33v),
-				gpio_get_value(g_data->ldo_pin_18v),
-				gpio_get_value(g_data->sleepPin),
-				g_data->tz_mode);
-	}
-}
-
-static void vfsspi_enable_debug_timer(void)
-{
-	mod_timer(&g_data->dbg_timer,
-		round_jiffies_up(jiffies + VFSSPI_DEBUG_TIMER_SEC));
-}
-
-static void vfsspi_disable_debug_timer(void)
-{
-	del_timer_sync(&g_data->dbg_timer);
-	cancel_work_sync(&g_data->work_debug);
-}
-
-static void vfsspi_timer_func(unsigned long ptr)
-{
-	queue_work(g_data->wq_dbg, &g_data->work_debug);
-	mod_timer(&g_data->dbg_timer,
-		round_jiffies_up(jiffies + VFSSPI_DEBUG_TIMER_SEC));
-}
-
 #undef TEST_DEBUG
 
 int vfsspi_probe(struct spi_device *spi)
@@ -1679,21 +1620,6 @@ int vfsspi_probe(struct spi_device *spi)
 	}
 #endif
 
-	/* debug polling function */
-	setup_timer(&vfsSpiDev->dbg_timer,
-		vfsspi_timer_func, (unsigned long)vfsSpiDev);
-
-	vfsSpiDev->wq_dbg =
-		create_singlethread_workqueue("vfsspi_debug_wq");
-	if (!vfsSpiDev->wq_dbg) {
-		status = -ENOMEM;
-		pr_err("%s: could not create workqueue\n", __func__);
-		goto err_create_workqueue;
-	}
-	INIT_WORK(&vfsSpiDev->work_debug, vfsspi_work_func_debug);
-
-	vfsspi_enable_debug_timer();
-
 #ifdef TEST_DEBUG
 	spin_lock_irq(&vfsSpiDev->vfsSpiLock);
 	spidev = spi_dev_get(vfsSpiDev->spi);
@@ -1719,7 +1645,6 @@ int vfsspi_probe(struct spi_device *spi)
 	pr_info("%s success...\n", __func__);
 	return 0;
 
-err_create_workqueue:
 parse_dt_failed:
 	kfree(vfsSpiDev);
 	return status;
@@ -1736,8 +1661,6 @@ int vfsspi_remove(struct spi_device *spi)
 	vfsSpiDev = spi_get_drvdata(spi);
 
 	if (vfsSpiDev != NULL) {
-		vfsspi_disable_debug_timer();
-
 #ifdef CONFIG_SENSORS_FINGERPRINT_SYSFS
 		fingerprint_unregister(vfsSpiDev->fp_device, fp_attrs);
 #endif
@@ -1769,26 +1692,17 @@ int vfsspi_remove(struct spi_device *spi)
 
 static void vfsspi_shutdown(struct spi_device *spi)
 {
-	if (g_data != NULL)
-		vfsspi_disable_debug_timer();
-
 	pr_info("%s\n", __func__);
 }
 
 static int vfsspi_pm_suspend(struct device *dev)
 {
-	if (g_data != NULL)
-		vfsspi_disable_debug_timer();
-
 	pr_info("%s\n", __func__);
 	return 0;
 }
 
 static int vfsspi_pm_resume(struct device *dev)
 {
-	if (g_data != NULL)
-		vfsspi_enable_debug_timer();
-
 	pr_info("%s\n", __func__);
 	return 0;
 }
