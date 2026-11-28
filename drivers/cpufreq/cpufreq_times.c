@@ -54,12 +54,14 @@ struct uid_entry {
  * @offset: start of these freqs' stats in task time_in_state array
  * @max_state: number of entries in freq_table
  * @last_index: index in freq_table of last frequency switched to
+ * @related_cpus: CPUs of the policy
  * @freq_table: list of available frequencies
  */
 struct cpu_freqs {
 	unsigned int offset;
 	unsigned int max_state;
 	unsigned int last_index;
+	struct cpumask related_cpus;
 	unsigned int freq_table[0];
 };
 
@@ -386,8 +388,8 @@ void cpufreq_acct_update_power(struct task_struct *p, cputime_t cputime)
 	unsigned int policy_cpu_cnt = 0;
 	unsigned int policy_first_cpu;
 	struct uid_entry *uid_entry;
+	struct concurrent_times *times;
 	struct cpu_freqs *freqs = cpufreq_times_get_freqs(task_cpu(p));
-	struct cpufreq_policy *policy;
 	uid_t uid = from_kuid_munged(current_user_ns(), task_uid(p));
 	int cpu = 0;
 
@@ -414,34 +416,23 @@ void cpufreq_acct_update_power(struct task_struct *p, cputime_t cputime)
 		rcu_read_unlock();
 		return;
 	}
+	times = uid_entry->concurrent_times;
 
 	for_each_possible_cpu(cpu)
 		if (!idle_cpu(cpu))
 			++active_cpu_cnt;
 
-	atomic64_add(cputime,
-		     &uid_entry->concurrent_times->active[active_cpu_cnt - 1]);
+	if (active_cpu_cnt)
+		atomic64_add(cputime, &times->active[active_cpu_cnt - 1]);
 
-	policy = cpufreq_cpu_get(task_cpu(p));
-	if (!policy) {
-		/*
-		 * This CPU may have just come up and not have a cpufreq policy
-		 * yet.
-		 */
-		rcu_read_unlock();
-		return;
-	}
-
-	for_each_cpu(cpu, policy->related_cpus)
+	for_each_cpu(cpu, &freqs->related_cpus)
 		if (!idle_cpu(cpu))
 			++policy_cpu_cnt;
 
-	policy_first_cpu = cpumask_first(policy->related_cpus);
-	cpufreq_cpu_put(policy);
-
-	atomic64_add(cputime,
-		     &uid_entry->concurrent_times->policy[policy_first_cpu +
-							  policy_cpu_cnt - 1]);
+	policy_first_cpu = cpumask_first(&freqs->related_cpus);
+	if (policy_cpu_cnt)
+		atomic64_add(cputime, &times->policy[policy_first_cpu +
+						     policy_cpu_cnt - 1]);
 	rcu_read_unlock();
 }
 
@@ -492,6 +483,7 @@ void cpufreq_times_create_policy(struct cpufreq_policy *policy)
 
 	freqs = tmp;
 	freqs->max_state = count;
+	cpumask_copy(&freqs->related_cpus, policy->related_cpus);
 
 	for (pos = table; pos->frequency != CPUFREQ_TABLE_END; pos++)
 		if (pos->frequency != CPUFREQ_ENTRY_INVALID)
