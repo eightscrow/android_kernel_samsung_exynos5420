@@ -9343,6 +9343,8 @@ static s32 wl_get_assoc_ies(struct bcm_cfg80211 *cfg, struct net_device *ndev)
 		if (assoc_info.flags & WLC_ASSOC_REQ_IS_REASSOC) {
 			conn_info->req_ie_len -= ETHER_ADDR_LEN;
 		}
+		conn_info->req_ie_len = MIN(conn_info->req_ie_len,
+			WL_ASSOC_INFO_MAX);
 		memcpy(conn_info->req_ie, cfg->extra_buf,
 			conn_info->req_ie_len);
 	}
@@ -9354,6 +9356,10 @@ static s32 wl_get_assoc_ies(struct bcm_cfg80211 *cfg, struct net_device *ndev)
 			WL_ERR(("could not get assoc resp (%d)\n", err));
 			goto exit;
 		}
+		conn_info->resp_ie_len = MIN(assoc_info.resp_len -
+			sizeof(struct dot11_assoc_resp), WL_ASSOC_INFO_MAX);
+		memcpy(conn_info->resp_ie, cfg->extra_buf,
+			conn_info->resp_ie_len);
 
 #ifdef QOS_MAP_SET
 		/* find qos map set ie */
@@ -9370,11 +9376,6 @@ static s32 wl_get_assoc_ies(struct bcm_cfg80211 *cfg, struct net_device *ndev)
 			cfg->up_table = NULL;
 		}
 #endif /* QOS_MAP_SET */
-	} else {
-		conn_info->resp_ie_len =
-			assoc_info.resp_len - sizeof(struct dot11_assoc_resp);
-		memcpy(conn_info->resp_ie, cfg->extra_buf,
-				conn_info->resp_ie_len);
 	}
 
 exit:
