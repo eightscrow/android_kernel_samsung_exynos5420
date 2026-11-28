@@ -419,15 +419,25 @@ static u32 sipc_hdr_multifmt_length(struct io_device *iod,
 static int sipc5_hdr_parse(struct io_device *iod, struct sk_buff *skb)
 {
 	struct sipc5_link_hdr *sipc5h = (struct sipc5_link_hdr *)skb->data;
+	unsigned hdr_len;
 
 	/* First frame - remove SIPC5 header */
+	if (unlikely(skb->len < SIPC5_HDR_LEN)) {
+		mif_err("SIPC5 short frame(%u)%s\n", skb->len, iod->name);
+		return -EBADMSG;
+	}
 	if (unlikely(!sipc5_start_valid(sipc5h))) {
 		mif_err("SIPC5 wrong CFG(0x%02x)%s\n", skb->data[0], iod->name);
 		return -EBADMSG;
 	}
+	hdr_len = sipc5_get_hdr_len(sipc5h);
+	if (unlikely(skb->len < hdr_len)) {
+		mif_err("SIPC5 short frame(%u)%s\n", skb->len, iod->name);
+		return -EBADMSG;
+	}
 	skb_trim(skb, sipc5_get_packet_len(sipc5h)); /* remove pad */
 	skbpriv(skb)->sipch = (void *)skb->data;
-	skb_pull_inline(skb, sipc5_get_hdr_len(sipc5h));
+	skb_pull_inline(skb, hdr_len);
 
 	return 0;
 }
