@@ -825,6 +825,7 @@ static void ffs_user_copy_worker(struct work_struct *work)
  {
  	struct ffs_io_data *io_data = container_of(work, struct ffs_io_data,
  						   work);
+	struct ffs_epfile *epfile = io_data->kiocb->ki_filp->private_data;
  	int ret = io_data->req->status ? io_data->req->status :
  					 io_data->req->actual;
  	if (io_data->read && ret > 0) {
@@ -842,6 +843,9 @@ static void ffs_user_copy_worker(struct work_struct *work)
  		}
  		unuse_mm(io_data->mm);
  	}
+	spin_lock_irq(&epfile->ffs->eps_lock);
+	io_data->kiocb->private = NULL;
+	spin_unlock_irq(&epfile->ffs->eps_lock);
  	aio_complete(io_data->kiocb, ret, ret);
  	usb_ep_free_request(io_data->ep, io_data->req);
  	if (io_data->read)
@@ -978,9 +982,11 @@ first_try:
 
 		struct usb_request *req;
  		if (io_data->aio) {
- 			req = usb_ep_alloc_request(ep->ep, GFP_KERNEL);
- 			if (unlikely(!req))
- 				goto error;
+			req = usb_ep_alloc_request(ep->ep, GFP_ATOMIC);
+			if (unlikely(!req)) {
+				ret = -ENOMEM;
+				goto error_lock;
+			}
  			req->buf      = data;
  			req->length   = io_data->len;
 
@@ -994,7 +1000,7 @@ first_try:
  			if (unlikely(ret)) {
 				io_data->req = NULL;
  				usb_ep_free_request(ep->ep, req);
- 				goto error;
+				goto error_lock;
  			}
  			ret = -EIOCBQUEUED;
 			spin_unlock_irq(&epfile->ffs->eps_lock);
@@ -1053,6 +1059,10 @@ first_try:
 
 	mutex_unlock(&epfile->mutex);
 	return ret;
+
+error_lock:
+	spin_unlock_irq(&epfile->ffs->eps_lock);
+	mutex_unlock(&epfile->mutex);
 error:
 	kfree(data);
 	return ret;
@@ -1108,11 +1118,12 @@ ffs_epfile_open(struct inode *inode, struct file *file)
 
 static int ffs_aio_cancel(struct kiocb *kiocb, struct io_event *e)
 {
-	struct ffs_io_data *io_data = kiocb->private;
+	struct ffs_io_data *io_data;
 	struct ffs_epfile *epfile = kiocb->ki_filp->private_data;
 	int value;
 	ENTER();
 	spin_lock_irq(&epfile->ffs->eps_lock);
+	io_data = kiocb->private;
 	if (likely(io_data && io_data->ep && io_data->req))
 		value = usb_ep_dequeue(io_data->ep, io_data->req);
 	else
@@ -1122,13 +1133,31 @@ static int ffs_aio_cancel(struct kiocb *kiocb, struct io_event *e)
 	return value;
 }
 
+static ssize_t ffs_epfile_aio_io(struct kiocb *kiocb,
+				 struct ffs_io_data *io_data)
+{
+	ssize_t ret = ffs_epfile_io(kiocb->ki_filp, io_data);
+
+	if (ret != -EIOCBQUEUED) {
+		struct ffs_epfile *epfile = kiocb->ki_filp->private_data;
+
+		spin_lock_irq(&epfile->ffs->eps_lock);
+		kiocb->private = NULL;
+		spin_unlock_irq(&epfile->ffs->eps_lock);
+		if (io_data->read)
+			kfree(io_data->iovec);
+		kfree(io_data);
+	}
+	return ret;
+}
+
 static ssize_t ffs_epfile_aio_write(struct kiocb *kiocb,
 				    const struct iovec *iovec,
 				    unsigned long nr_segs, loff_t loff)
 {
 	struct ffs_io_data *io_data;
 	ENTER();
-	io_data = kmalloc(sizeof(*io_data), GFP_KERNEL);
+	io_data = kzalloc(sizeof(*io_data), GFP_KERNEL);
 	if (unlikely(!io_data))
 		return -ENOMEM;
 	io_data->aio = true;
@@ -1140,7 +1169,7 @@ static ssize_t ffs_epfile_aio_write(struct kiocb *kiocb,
 	io_data->mm = current->mm;
 	kiocb->private = io_data;
 	kiocb->ki_cancel = ffs_aio_cancel;
-	return ffs_epfile_io(kiocb->ki_filp, io_data);
+	return ffs_epfile_aio_io(kiocb, io_data);
 }
 static ssize_t ffs_epfile_aio_read(struct kiocb *kiocb,
 				   const struct iovec *iovec,
@@ -1153,7 +1182,7 @@ static ssize_t ffs_epfile_aio_read(struct kiocb *kiocb,
 	if (unlikely(!iovec_copy))
 		return -ENOMEM;
 	memcpy(iovec_copy, iovec, sizeof(struct iovec)*nr_segs);
-	io_data = kmalloc(sizeof(*io_data), GFP_KERNEL);
+	io_data = kzalloc(sizeof(*io_data), GFP_KERNEL);
 	if (unlikely(!io_data)) {
 		kfree(iovec_copy);
 		return -ENOMEM;
@@ -1167,7 +1196,7 @@ static ssize_t ffs_epfile_aio_read(struct kiocb *kiocb,
 	io_data->mm = current->mm;
 	kiocb->private = io_data;
 	kiocb->ki_cancel = ffs_aio_cancel;
-	return ffs_epfile_io(kiocb->ki_filp, io_data);
+	return ffs_epfile_aio_io(kiocb, io_data);
 }
 
 static int
