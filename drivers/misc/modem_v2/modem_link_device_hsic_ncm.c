@@ -13,6 +13,7 @@
  * GNU General Public License for more details.
  *
  */
+/* Modified for chagalllte on 2026-11-09, 2026-11-10. */
 
 #include <linux/init.h>
 #include <linux/module.h>
@@ -1604,6 +1605,9 @@ static int __devinit if_usb_probe(struct usb_interface *intf,
 
 	pipe_data->info = info;
 	atomic_set(&pipe_data->kill_urb, 0);
+	/* The first rx URB of this connection starts a new stream */
+	memset(&fragdata(pipe_data->iod, &usb_ld->ld)->h_data, 0x00,
+		sizeof(struct header_data));
 
 	if (info->bind) {
 		mif_info("bind(%pf), pipe(%d), format(%d)\n", info->bind,
