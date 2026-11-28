@@ -2328,6 +2328,10 @@ void *kbase_vmap_prot(struct kbase_context *kctx, u64 gpu_addr, size_t size,
 	if (reg->flags & KBASE_REG_DONT_NEED)
 		goto out_unlock;
 
+	/* Imported user pages can be unpinned while the mapping exists */
+	if (reg->cpu_alloc->type == KBASE_MEM_TYPE_IMPORTED_USER_BUF)
+		goto out_unlock;
+
 	/* check access permissions can be satisfied
 	 * Intended only for checking KBASE_REG_{CPU,GPU}_{RD,WR} */
 	if ((reg->flags & prot_request) != prot_request)
