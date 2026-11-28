@@ -1210,8 +1210,15 @@ u64 kbase_mem_alias(struct kbase_context *kctx, u64 *flags, u64 stride,
 	if (!nents)
 		goto bad_nents;
 
+	if (stride > div64_u64(U64_MAX, nents))
+		goto bad_size;
+
 	if ((nents * stride) > (U64_MAX / PAGE_SIZE))
 		/* 64-bit address range is the max */
+		goto bad_size;
+
+	/* The region size is passed on as a size_t page count */
+	if ((nents * stride) > SIZE_MAX)
 		goto bad_size;
 
 	/* calculate the number of pages this alias will cover */
