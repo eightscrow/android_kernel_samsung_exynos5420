@@ -72,6 +72,9 @@ int gpu_dvfs_calculate_env_data_ppmu(struct kbase_device *kbdev);
 int gpu_dvfs_utilization_init(struct kbase_device *kbdev);
 int gpu_dvfs_utilization_deinit(struct kbase_device *kbdev);
 
+/* gpu_integration_callbacks.c */
+void gpu_pm_restart_dvfs_utilisation(struct kbase_device *kbdev);
+
 /* gpu_pmqos.c */
 typedef enum {
 	GPU_CONTROL_PM_QOS_INIT = 0,
