@@ -464,6 +464,12 @@ dhd_prot_hdrpull(dhd_pub_t *dhd, int *ifidx, void *pktbuf, uchar *reorder_buf_in
 	PKTSETPRIO(pktbuf, (h->priority & BDC_PRIORITY_MASK));
 	data_offset = h->dataOffset;
 	PKTPULL(dhd->osh, pktbuf, BDC_HEADER_LEN);
+
+	if ((uint)(data_offset << 2) > PKTLEN(dhd->osh, pktbuf)) {
+		DHD_ERROR(("%s: rx data offset %d beyond frame len %d\n",
+		           __FUNCTION__, data_offset << 2, PKTLEN(dhd->osh, pktbuf)));
+		return BCME_ERROR;
+	}
 #endif /* BDC */
 
 
