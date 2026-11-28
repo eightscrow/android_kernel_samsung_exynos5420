@@ -379,6 +379,9 @@ unsigned long kbase_mem_evictable_reclaim_scan_objects(struct shrinker *s,
 	list_for_each_entry_safe(alloc, tmp, &kctx->evict_list, evict_node) {
 		int err;
 
+		if (atomic_read(&alloc->kernel_mappings) > 0)
+			continue;
+
 		err = kbase_mem_shrink_gpu_mapping(kctx, alloc->reg,
 				0, alloc->nents);
 		if (err != 0) {
@@ -753,6 +756,9 @@ int kbase_mem_flags_change(struct kbase_context *kctx, u64 gpu_addr, unsigned in
 	if (prev_needed != new_needed) {
 		/* Aliased allocations can't be made ephemeral */
 		if (atomic_read(&reg->cpu_alloc->gpu_mappings) > 1)
+			goto out_unlock;
+
+		if (atomic_read(&reg->cpu_alloc->kernel_mappings) > 0)
 			goto out_unlock;
 
 		if (new_needed) {
@@ -1690,6 +1696,12 @@ int kbase_mem_commit(struct kbase_context *kctx, u64 gpu_addr, u64 new_pages, en
 	} else {
 		delta = old_pages - new_pages;
 
+		/* Pages mapped into the kernel must not be freed */
+		if (atomic_read(&reg->cpu_alloc->kernel_mappings) > 0) {
+			*failure_reason = BASE_BACKING_THRESHOLD_ERROR_NOT_GROWABLE;
+			goto out_unlock;
+		}
+
 		/* Update all CPU mapping(s) */
 		kbase_mem_shrink_cpu_mapping(kctx, reg,
 				new_pages, old_pages);
@@ -2374,6 +2386,10 @@ void *kbase_vmap_prot(struct kbase_context *kctx, u64 gpu_addr, size_t size,
 	map->is_cached = (reg->flags & KBASE_REG_CPU_CACHED) != 0;
 	sync_needed = map->is_cached;
 
+	kbase_mem_phy_alloc_kernel_mapped(map->cpu_alloc);
+	if (map->gpu_alloc != map->cpu_alloc)
+		kbase_mem_phy_alloc_kernel_mapped(map->gpu_alloc);
+
 #ifdef CONFIG_MALI_COH_KERN
 	/* kernel can use coherent memory if supported */
 	if (kctx->kbdev->system_coherency == COHERENCY_ACE)
@@ -2468,6 +2484,10 @@ void kbase_vunmap(struct kbase_context *kctx, struct kbase_vmap_struct *map)
 					KBASE_SYNC_TO_DEVICE);
 		}
 	}
+	if (map->gpu_alloc != map->cpu_alloc)
+		kbase_mem_phy_alloc_kernel_unmapped(map->gpu_alloc);
+	kbase_mem_phy_alloc_kernel_unmapped(map->cpu_alloc);
+
 	map->gpu_addr = 0;
 	map->cpu_alloc = kbase_mem_phy_alloc_put(map->cpu_alloc);
 	map->gpu_alloc = kbase_mem_phy_alloc_put(map->gpu_alloc);
