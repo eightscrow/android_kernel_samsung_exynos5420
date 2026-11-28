@@ -177,7 +177,7 @@ typedef struct reorder_info {
 	uint8 cur_idx;
 	uint8 exp_idx;
 	uint8 max_idx;
-	uint8 pend_pkts;
+	uint16 pend_pkts;
 } reorder_info_t;
 
 #ifdef DHDTCPACK_SUPPRESS

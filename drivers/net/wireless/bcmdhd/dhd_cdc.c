@@ -610,7 +610,7 @@ dhd_get_hostreorder_pkts(void *osh, struct reorder_info *ptr, void **pkt,
 	} while (start != end);
 	*pplast = plast;
 	*pkt_count = pkt_cnt;
-	ptr->pend_pkts -= (uint8)pkt_cnt;
+	ptr->pend_pkts -= pkt_cnt;
 }
 
 int
@@ -774,6 +774,8 @@ dhd_process_pkt_reorder_info(dhd_pub_t *dhd, uchar *reorder_info_buf, uint reord
 					__FUNCTION__));
 				PKTFREE(dhd->osh, ptr->p[cur_idx], TRUE);
 				ptr->p[cur_idx] = NULL;
+				if (ptr->pend_pkts)
+					ptr->pend_pkts--;
 			}
 			ptr->p[cur_idx] = cur_pkt;
 			ptr->pend_pkts++;
@@ -792,6 +794,8 @@ dhd_process_pkt_reorder_info(dhd_pub_t *dhd, uchar *reorder_info_buf, uint reord
 					__FUNCTION__));
 				PKTFREE(dhd->osh, ptr->p[cur_idx], TRUE);
 				ptr->p[cur_idx] = NULL;
+				if (ptr->pend_pkts)
+					ptr->pend_pkts--;
 			}
 			ptr->p[cur_idx] = cur_pkt;
 			ptr->pend_pkts++;
@@ -836,6 +840,14 @@ dhd_process_pkt_reorder_info(dhd_pub_t *dhd, uchar *reorder_info_buf, uint reord
 				cnt++;
 			}
 			else {
+				if (ptr->p[cur_idx] != NULL) {
+					DHD_REORDER(("%s: MOVE: buffer pending..free it\n",
+						__FUNCTION__));
+					PKTFREE(dhd->osh, ptr->p[cur_idx], TRUE);
+					ptr->p[cur_idx] = NULL;
+					if (ptr->pend_pkts)
+						ptr->pend_pkts--;
+				}
 				ptr->p[cur_idx] = cur_pkt;
 				ptr->pend_pkts++;
 			}
