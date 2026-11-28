@@ -237,7 +237,7 @@ _dhd_wlfc_hanger_get_genbit(void* hanger, void* pkt, uint32 slot_id, int* gen)
 	*gen = 0xff;
 
 	/* this packet was not pushed at the time it went to the firmware */
-	if (slot_id == WLFC_HANGER_MAXITEMS)
+	if (slot_id >= WLFC_HANGER_MAXITEMS)
 		return BCME_NOTFOUND;
 
 	if (h) {
@@ -283,7 +283,7 @@ _dhd_wlfc_hanger_poppkt(void* hanger, uint32 slot_id, void** pktout, int remove_
 	wlfc_hanger_t* h = (wlfc_hanger_t*)hanger;
 
 	/* this packet was not pushed at the time it went to the firmware */
-	if (slot_id == WLFC_HANGER_MAXITEMS)
+	if (slot_id >= WLFC_HANGER_MAXITEMS)
 		return BCME_NOTFOUND;
 
 	if (h) {
@@ -315,7 +315,7 @@ _dhd_wlfc_hanger_mark_suppressed(void* hanger, uint32 slot_id, uint8 gen)
 	wlfc_hanger_t* h = (wlfc_hanger_t*)hanger;
 
 	/* this packet was not pushed at the time it went to the firmware */
-	if (slot_id == WLFC_HANGER_MAXITEMS)
+	if (slot_id >= WLFC_HANGER_MAXITEMS)
 		return BCME_NOTFOUND;
 	if (h) {
 		h->items[slot_id].gen = gen;
