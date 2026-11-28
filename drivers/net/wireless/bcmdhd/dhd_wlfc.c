@@ -2369,6 +2369,11 @@ _dhd_wlfc_mac_table_update(dhd_pub_t *dhd, uint8* value, uint8 type)
 	ifid = value[1];
 	ea = &value[2];
 
+	if (ifid >= WLFC_MAX_IFNUM) {
+		wlfc->stats.mac_update_failed++;
+		return BCME_BADARG;
+	}
+
 	_dhd_wlfc_remove_requested_entry(wlfc, &table[table_index]);
 	if (type == WLFC_CTL_TYPE_MACDESC_ADD) {
 		existing_index = _dhd_wlfc_find_mac_desc_id_from_mac(dhd, &value[2]);
