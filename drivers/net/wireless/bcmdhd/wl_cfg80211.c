@@ -10340,11 +10340,21 @@ wl_notify_sched_scan_results(struct bcm_cfg80211 *cfg, struct net_device *ndev,
 	const u32 hdr_len = offsetof(wl_pfn_scanresults_t, netinfo);
 	u32 data_len = ntoh32(e->datalen);
 	u32 n_pfn_results;
+	unsigned long flags;
+	bool active;
 
 	WL_DBG(("Enter\n"));
 
 	if ((e->event_type == WLC_E_PFN_NET_LOST) || !data) {
 		WL_PNO(("Do Nothing %d\n", e->event_type));
+		return 0;
+	}
+	spin_lock_irqsave(&cfg->cfgdrv_lock, flags);
+	active = (cfg->sched_scan_req != NULL);
+	spin_unlock_irqrestore(&cfg->cfgdrv_lock, flags);
+	if (!active || !wl_get_drv_status(cfg, READY, ndev) ||
+		wl_get_drv_status(cfg, CONNECTING, ndev)) {
+		WL_PNO(("PFN net found without an active scheduled scan\n"));
 		return 0;
 	}
 	if (data_len < hdr_len) {
@@ -10934,12 +10944,14 @@ static s32 wl_notify_escan_complete(struct bcm_cfg80211 *cfg,
 #endif /* ESCAN_RESULT_PATCH */
 	spin_lock_irqsave(&cfg->cfgdrv_lock, flags);
 #ifdef WL_SCHED_SCAN
-	if (cfg->sched_scan_req && !cfg->scan_request) {
-		int count;
-		count = cfg->bss_list ? cfg->bss_list->count : 0;
-		if (!aborted) {
-			cfg80211_sched_scan_results(cfg->sched_scan_req->wiphy);
-			printk(">> SCHED SCAN RESULT %d\n", count);
+	if (!cfg->scan_request) {
+		if (cfg->sched_scan_req) {
+			int count;
+			count = cfg->bss_list ? cfg->bss_list->count : 0;
+			if (!aborted) {
+				cfg80211_sched_scan_results(cfg->sched_scan_req->wiphy);
+				printk(">> SCHED SCAN RESULT %d\n", count);
+			}
 		}
 		cfg->sched_scan_running = FALSE;
 	}
@@ -12604,6 +12616,9 @@ static s32 __wl_cfg80211_down(struct bcm_cfg80211 *cfg)
 		cfg80211_scan_done(cfg->scan_request, true);
 		cfg->scan_request = NULL;
 	}
+#ifdef WL_SCHED_SCAN
+	cfg->sched_scan_running = FALSE;
+#endif /* WL_SCHED_SCAN */
 	spin_unlock_irqrestore(&cfg->cfgdrv_lock, flags);
 
 	for_each_ndev(cfg, iter, next) {
