@@ -66,6 +66,15 @@ static struct cpu_freqs *all_freqs[NR_CPUS];
 
 static unsigned int next_offset;
 
+/* Pairs with the smp_wmb() in cpufreq_times_create_policy(). */
+static struct cpu_freqs *cpufreq_times_get_freqs(unsigned int cpu)
+{
+	struct cpu_freqs *freqs = READ_ONCE(all_freqs[cpu]);
+
+	smp_rmb();
+	return freqs;
+}
+
 /* Caller must hold rcu_read_lock() */
 static struct uid_entry *find_uid_entry_rcu(uid_t uid)
 {
@@ -168,7 +177,7 @@ static int uid_time_in_state_seq_show(struct seq_file *m, void *v)
 	if (v == uid_hash_table) {
 		seq_puts(m, "uid:");
 		for_each_possible_cpu(cpu) {
-			freqs = all_freqs[cpu];
+			freqs = cpufreq_times_get_freqs(cpu);
 			if (!freqs || freqs == last_freqs)
 				continue;
 			last_freqs = freqs;
@@ -253,7 +262,7 @@ static int concurrent_policy_time_seq_show(struct seq_file *m, void *v)
 		int cnt = 0;
 
 		for_each_possible_cpu(i) {
-			freqs = all_freqs[i];
+			freqs = cpufreq_times_get_freqs(i);
 			if (!freqs)
 				continue;
 			if (freqs != last_freqs) {
@@ -349,7 +358,7 @@ int proc_time_in_state_show(struct seq_file *m, struct pid_namespace *ns,
 
 	spin_lock_irqsave(&task_time_in_state_lock, flags);
 	for_each_possible_cpu(cpu) {
-		freqs = all_freqs[cpu];
+		freqs = cpufreq_times_get_freqs(cpu);
 		if (!freqs || freqs == last_freqs)
 			continue;
 		last_freqs = freqs;
@@ -376,7 +385,7 @@ void cpufreq_acct_update_power(struct task_struct *p, cputime_t cputime)
 	unsigned int policy_cpu_cnt = 0;
 	unsigned int policy_first_cpu;
 	struct uid_entry *uid_entry;
-	struct cpu_freqs *freqs = all_freqs[task_cpu(p)];
+	struct cpu_freqs *freqs = cpufreq_times_get_freqs(task_cpu(p));
 	struct cpufreq_policy *policy;
 	uid_t uid = from_kuid_munged(current_user_ns(), task_uid(p));
 	int cpu = 0;
@@ -500,8 +509,10 @@ void cpufreq_times_create_policy(struct cpufreq_policy *policy)
 
 	freqs->offset = next_offset;
 	WRITE_ONCE(next_offset, freqs->offset + count);
+	/* Order the table contents and next_offset before its pointer. */
+	smp_wmb();
 	for_each_cpu(cpu, policy->related_cpus)
-		all_freqs[cpu] = freqs;
+		WRITE_ONCE(all_freqs[cpu], freqs);
 }
 
 static void uid_entry_reclaim(struct rcu_head *rcu)
@@ -536,7 +547,7 @@ void cpufreq_task_times_remove_uids(uid_t uid_start, uid_t uid_end)
 void cpufreq_times_record_transition(struct cpufreq_freqs *freq)
 {
 	int index;
-	struct cpu_freqs *freqs = all_freqs[freq->cpu];
+	struct cpu_freqs *freqs = cpufreq_times_get_freqs(freq->cpu);
 
 	if (!freqs)
 		return;
