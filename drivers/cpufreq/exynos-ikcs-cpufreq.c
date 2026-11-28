@@ -889,12 +889,11 @@ static int exynos_cpufreq_cpu_init(struct cpufreq_policy *policy)
 	/* set the transition latency value */
 	policy->cpuinfo.transition_latency = 100000;
 
-	if (num_online_cpus() == 1) {
-		cpumask_copy(policy->related_cpus, cpu_possible_mask);
+	cpumask_copy(policy->related_cpus, cpu_possible_mask);
+	if (num_online_cpus() == 1)
 		cpumask_copy(policy->cpus, cpu_online_mask);
-	} else {
+	else
 		cpumask_setall(policy->cpus);
-	}
 
 	return cpufreq_frequency_table_cpuinfo(
 		policy, merge_freq_table);
