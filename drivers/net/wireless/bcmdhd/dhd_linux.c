@@ -2224,10 +2224,12 @@ dhd_rx_frame(dhd_pub_t *dhdp, int ifidx, void *pktbuf, int numpkt, uint8 chan)
 		/* Dropping only data packets before registering net device to avoid kernel panic */
 #ifndef PROP_TXSTATUS_VSDB
 		if ((!ifp->net || ifp->net->reg_state != NETREG_REGISTERED) &&
-			(ntoh16(eh->ether_type) != ETHER_TYPE_BRCM)) {
+			(PKTLEN(dhdp->osh, pktbuf) < ETHER_HDR_LEN ||
+			ntoh16(eh->ether_type) != ETHER_TYPE_BRCM)) {
 #else
 		if ((!ifp->net || ifp->net->reg_state != NETREG_REGISTERED || !dhd->pub.up) &&
-			(ntoh16(eh->ether_type) != ETHER_TYPE_BRCM)) {
+			(PKTLEN(dhdp->osh, pktbuf) < ETHER_HDR_LEN ||
+			ntoh16(eh->ether_type) != ETHER_TYPE_BRCM)) {
 #endif /* PROP_TXSTATUS_VSDB */
 			DHD_ERROR(("%s: net device is NOT registered yet. drop packet\n",
 			__FUNCTION__));
@@ -2259,6 +2261,13 @@ dhd_rx_frame(dhd_pub_t *dhdp, int ifidx, void *pktbuf, int numpkt, uint8 chan)
 			continue;
 		}
 #endif
+		if (PKTLEN(dhdp->osh, pktbuf) < ETHER_HDR_LEN) {
+			DHD_INFO(("%s: short frame %d, drop\n", __FUNCTION__,
+				PKTLEN(dhdp->osh, pktbuf)));
+			dhdp->rx_dropped++;
+			PKTFREE(dhdp->osh, pktbuf, FALSE);
+			continue;
+		}
 #ifdef DHDTCPACK_SUPPRESS
 		dhd_tcpdata_info_get(dhdp, pktbuf);
 #endif
