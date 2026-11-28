@@ -254,6 +254,7 @@ struct skbuff_private {
 	void *context;
 	struct urb *urb; /* TX urb*/
 	bool nzlp; /* Non-Zero Length packet*/
+	bool sipc5_start; /* rx: first skb of an SIPC5 frame */
 } __packed;
 
 static inline struct skbuff_private *skbpriv(struct sk_buff *skb)

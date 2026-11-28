@@ -472,12 +472,25 @@ static int sipc5_hdr_parse_fragment(struct io_device *iod, struct sk_buff *skb)
 	unsigned header_len;
 	int ret;
 
-	if (hdr->frag_len)
-		return 0;
+	if (!skbpriv(skb)->sipc5_start) {
+		if (likely(hdr->frag_len))
+			return 0;
+		/* The start of this frame was dropped */
+		pr_err_ratelimited(LOG_TAG "%s: SIPC5 frame start lost\n",
+			iod->name);
+		return -EBADMSG;
+	}
+	if (unlikely(hdr->frag_len)) {
+		/* The deframer dropped the rest of the previous frame */
+		pr_err_ratelimited(LOG_TAG "%s: SIPC5 frame cut short\n",
+			iod->name);
+		memset(hdr, 0x00, sizeof(struct header_data));
+	}
 
 	ret = sipc5_hdr_parse(iod, skb);
 	if (ret < 0)
 		return ret;
+	skbpriv(skb)->sipc5_start = false;
 
 	sipc5h = (struct sipc5_link_hdr *)skbpriv(skb)->sipch;
 	hdr->len = sipc5_get_packet_len(sipc5h);
@@ -521,7 +534,7 @@ static int sipc5_hdr_parse_legacy_rfs(struct io_device *iod,
 	struct rfs_hdr rfs_head;
 	int ret;
 
-	if (hdr->frag_len)
+	if (hdr->frag_len && !skbpriv(skb)->sipc5_start)
 		return 0;
 
 	ret = sipc5_hdr_parse_fragment(iod, skb);
@@ -633,6 +646,7 @@ static int sipc5_recv_multipacket_to_each_skb(struct io_device *iod,
 		memcpy(skb_put(skb, hdr_len), hdr->hdr, hdr_len);
 		skbpriv(skb)->ld = ld;
 		skbpriv(skb)->real_iod = NULL;
+		skbpriv(skb)->sipc5_start = true;
 
 		/* Send SIPC5 Header skb to next stage*/
 		ret = iod->ops.recv_demux(iod, ld, skb);
@@ -662,6 +676,7 @@ static int sipc5_recv_multipacket_to_each_skb(struct io_device *iod,
 	mif_ipc_log(MIF_IPC_FLAG, iod->msd, skb->data, skb->len);
 	skbpriv(skb)->real_iod = hdr->frag_len ?
 				get_frag_iod(iod, ld, skb) : NULL;
+	skbpriv(skb)->sipc5_start = false;
 	if (skb->len < rest_len) {	/* continous fragment packet */
 		hdr->frag_len += skb->len;
 		skb_pull_inline(skb_in, skb->len);
@@ -731,6 +746,7 @@ next_frame:
 	}
 	skbpriv(skb)->real_iod = hdr->frag_len ?
 				get_frag_iod(iod, ld, skb) : NULL;
+	skbpriv(skb)->sipc5_start = true;
 send_next_stage:
 	ret =  iod->ops.recv_demux(iod, ld, skb);
 	if (unlikely(ret < 0)) {
