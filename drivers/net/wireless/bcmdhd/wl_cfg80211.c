@@ -8581,6 +8581,7 @@ int wl_get_bss_info(struct bcm_cfg80211 *cfg, struct net_device *dev, uint8 *mac
 	u32	i, remained_len, count = 0;
 	char roam_count_str[4], akm_str[4];
 	s32 val = 0;
+	u32 ssid_len;
 
 	/* get BSS information */
 
@@ -8604,6 +8605,7 @@ int wl_get_bss_info(struct bcm_cfg80211 *cfg, struct net_device *dev, uint8 *mac
 	memcpy(eabuf, mac, ETHER_ADDR_LEN);
 
 	bi = (struct wl_bss_info *)(cfg->extra_buf + 4);
+	ssid_len = MIN(bi->SSID_len, DOT11_MAX_SSID_LEN);
 	channel = wf_chspec_ctlchan(bi->chanspec);
 
 #if LINUX_VERSION_CODE == KERNEL_VERSION(2, 6, 38) && !defined(WL_COMPAT_WIRELESS)
@@ -8627,7 +8629,11 @@ int wl_get_bss_info(struct bcm_cfg80211 *cfg, struct net_device *dev, uint8 *mac
 	}
 
 	//supported maximum rate
-	supported_rate = (bi->rateset.rates[bi->rateset.count - 1] & 0x7f) / 2;
+	i = dtoh32(bi->rateset.count);
+	if (i == 0 || i > WL_MAXRATES_IN_SET)
+		supported_rate = 0;
+	else
+		supported_rate = (bi->rateset.rates[i - 1] & 0x7f) / 2;
 
 	if (supported_rate < 12) {
 		mode_80211 = 0; //11b maximum rate is 11Mbps. 11b mode
@@ -8672,8 +8678,8 @@ int wl_get_bss_info(struct bcm_cfg80211 *cfg, struct net_device *dev, uint8 *mac
 
 	wiphy = bcmcfg_to_wiphy(cfg);
 	bss = cfg80211_get_bss(wiphy, NULL, eabuf,
-			bi->SSID, strlen(bi->SSID), WLAN_CAPABILITY_ESS,
-			WLAN_CAPABILITY_ESS);
+			bi->SSID, strnlen((char *)bi->SSID, ssid_len),
+			WLAN_CAPABILITY_ESS, WLAN_CAPABILITY_ESS);
 
 	if (!bss) {
 		WL_ERR(("Could not find the AP\n"));
@@ -8693,7 +8699,8 @@ int wl_get_bss_info(struct bcm_cfg80211 *cfg, struct net_device *dev, uint8 *mac
 
 		if (bi->vht_cap) {
 			if ((vht_ie = bcm_parse_tlvs(ie, (u32)ie_len,
-					DOT11_MNG_VHT_CAP_ID)) != NULL) {
+					DOT11_MNG_VHT_CAP_ID)) != NULL &&
+					vht_ie->len >= 3) {
 				ie_mu_mimo_cap = (vht_ie->data[2] & 0x08) >> 3;
 			}
 		}
@@ -8701,7 +8708,7 @@ int wl_get_bss_info(struct bcm_cfg80211 *cfg, struct net_device *dev, uint8 *mac
 		if ((interworking_ie = bcm_parse_tlvs(ie, (u32)ie_len,
 				DOT11_MNG_INTERWORKING_ID)) != NULL) {
 			if ((tlv_ie = bcm_parse_tlvs(ie, (u32)ie_len, DOT11_MNG_VS_ID)) != NULL) {
-				remained_len = ie_len;
+				remained_len = ie_len - ((u8 *)tlv_ie - ie);
 
 				while (tlv_ie) {
 					if (count > MAX_VNDR_IE_NUMBER)
@@ -8717,7 +8724,8 @@ int wl_get_bss_info(struct bcm_cfg80211 *cfg, struct net_device *dev, uint8 *mac
 							break;
 						}
 
-						if (!bcmp(vndrie->oui,
+						if (vndrie->len >= VNDR_IE_MIN_LEN + 2 &&
+							!bcmp(vndrie->oui,
 							(u8*)WiFiALL_OUI, WiFiALL_OUI_LEN) &&
 							(vndrie->data[0] == WiFiALL_OUI_TYPE))
 						{
@@ -8736,7 +8744,7 @@ int wl_get_bss_info(struct bcm_cfg80211 *cfg, struct net_device *dev, uint8 *mac
 		}
 	}
 
-	for (i = 0; i < bi->SSID_len; i++) {
+	for (i = 0; i < ssid_len; i++) {
 		if (bi->SSID[i] == ' ') {
 			bi->SSID[i] = '_';
 		}
@@ -8770,7 +8778,8 @@ int wl_get_bss_info(struct bcm_cfg80211 *cfg, struct net_device *dev, uint8 *mac
 	}
 	cfg->roam_count = 0;
 
-	WL_ERR(("BSSID:" MACDBG " SSID %s \n", MAC2STRDBG(eabuf), bi->SSID));
+	WL_ERR(("BSSID:" MACDBG " SSID %.*s \n", MAC2STRDBG(eabuf),
+		(int)ssid_len, bi->SSID));
 	WL_ERR(("freq:%d, BW:%s, RSSI:%d dBm, Rate:%d Mbps, 11mode:%d, stream:%d,"
 				"MU-MIMO:%d, Passpoint:%d, SNR:%d, Noise:%d, \n"
 				"akm:%s roam:%s \n",
