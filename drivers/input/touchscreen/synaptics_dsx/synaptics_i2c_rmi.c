@@ -31,6 +31,7 @@
 #include <linux/regulator/consumer.h>
 #include <linux/of.h>
 #include <linux/of_gpio.h>
+#include <linux/fb.h>
 #ifdef CONFIG_HAS_EARLYSUSPEND
 #include <linux/earlysuspend.h>
 #endif
@@ -382,9 +383,117 @@ static ssize_t synaptics_rmi4_wake_gesture_store(struct device *dev,
 	if (wake_gesture > 1)
 		return -EINVAL;
 
+	spin_lock_irq(&rmi4_data->wake_gesture_lock);
 	rmi4_data->wake_gesture_enabled = wake_gesture;
+	rmi4_data->last_tap_jiffies = 0;
+	spin_unlock_irq(&rmi4_data->wake_gesture_lock);
 
 	return count;
+}
+
+/* Taps further apart than this do not form a double tap. */
+#define WAKE_GESTURE_TAP_WINDOW_MS	500
+/* Stay awake this long after a tap so that the second tap can arrive. */
+#define WAKE_GESTURE_HOLD_MS		1000
+
+/*
+ * Called for each new single-finger press. With the screen off, two presses
+ * within the tap window send a power key press, which wakes the device.
+ */
+static void synaptics_rmi4_wake_gesture_tap(struct synaptics_rmi4_data *rmi4_data)
+{
+	unsigned long now = jiffies;
+	bool second_tap = false;
+
+	spin_lock_irq(&rmi4_data->wake_gesture_lock);
+	if (!rmi4_data->wake_gesture_enabled || !rmi4_data->screen_off) {
+		spin_unlock_irq(&rmi4_data->wake_gesture_lock);
+		return;
+	}
+
+	if (rmi4_data->last_tap_jiffies &&
+			!time_after(now, rmi4_data->last_tap_jiffies +
+				msecs_to_jiffies(WAKE_GESTURE_TAP_WINDOW_MS))) {
+		second_tap = true;
+		rmi4_data->last_tap_jiffies = 0;
+	} else {
+		rmi4_data->last_tap_jiffies = now;
+	}
+	spin_unlock_irq(&rmi4_data->wake_gesture_lock);
+
+	if (!second_tap) {
+		pm_wakeup_event(&rmi4_data->i2c_client->dev, WAKE_GESTURE_HOLD_MS);
+		return;
+	}
+
+	tsp_debug_info(true, &rmi4_data->i2c_client->dev, "Wake gesture\n");
+
+	input_report_key(rmi4_data->input_dev, KEY_POWER, 1);
+	input_sync(rmi4_data->input_dev);
+	input_report_key(rmi4_data->input_dev, KEY_POWER, 0);
+	input_sync(rmi4_data->input_dev);
+}
+
+static int synaptics_rmi4_fb_notifier_cb(struct notifier_block *nb,
+		unsigned long event, void *data)
+{
+	struct synaptics_rmi4_data *rmi4_data =
+			container_of(nb, struct synaptics_rmi4_data, fb_notif);
+	struct fb_event *evdata = data;
+	int blank;
+
+	if (event != FB_EVENT_BLANK || !evdata || !evdata->info ||
+			!evdata->data || evdata->info->node != 0)
+		return NOTIFY_OK;
+
+	blank = *(int *)evdata->data;
+	spin_lock_irq(&rmi4_data->wake_gesture_lock);
+	if (blank == FB_BLANK_POWERDOWN)
+		rmi4_data->screen_off = true;
+	else if (blank == FB_BLANK_UNBLANK)
+		rmi4_data->screen_off = false;
+	rmi4_data->last_tap_jiffies = 0;
+	spin_unlock_irq(&rmi4_data->wake_gesture_lock);
+
+	return NOTIFY_OK;
+}
+
+/*
+ * With the gesture enabled and the screen off, leave the sensor running
+ * through system suspend and let its interrupt wake the system.
+ */
+static bool synaptics_rmi4_arm_wake_gesture(struct synaptics_rmi4_data *rmi4_data)
+{
+	if (!rmi4_data->wake_gesture_enabled || !rmi4_data->screen_off ||
+			rmi4_data->touch_stopped)
+		return false;
+
+	if (enable_irq_wake(rmi4_data->i2c_client->irq) < 0)
+		return false;
+
+	rmi4_data->wake_tap_counted = false;
+	rmi4_data->wake_irq_armed = true;
+	return true;
+}
+
+static bool synaptics_rmi4_disarm_wake_gesture(struct synaptics_rmi4_data *rmi4_data)
+{
+	if (!rmi4_data->wake_irq_armed)
+		return false;
+
+	disable_irq_wake(rmi4_data->i2c_client->irq);
+	rmi4_data->wake_irq_armed = false;
+	return true;
+}
+#else
+static inline bool synaptics_rmi4_arm_wake_gesture(struct synaptics_rmi4_data *rmi4_data)
+{
+	return false;
+}
+
+static inline bool synaptics_rmi4_disarm_wake_gesture(struct synaptics_rmi4_data *rmi4_data)
+{
+	return false;
 }
 #endif
 
@@ -866,9 +975,6 @@ static int synaptics_rmi4_f11_abs_report(struct synaptics_rmi4_data *rmi4_data,
 static int synaptics_rmi4_f12_abs_report(struct synaptics_rmi4_data *rmi4_data,
 		struct synaptics_rmi4_fn *fhandler)
 {
-#ifdef CONFIG_TOUCHSCREEN_SYNAPTICS_WAKE_GESTURES
-	static unsigned long oldJiffies = 0;
-#endif
 	int retval;
 	unsigned char touch_count = 0;
 	unsigned char finger;
@@ -1088,21 +1194,11 @@ static int synaptics_rmi4_f12_abs_report(struct synaptics_rmi4_data *rmi4_data,
 #endif
 
 #ifdef CONFIG_TOUCHSCREEN_SYNAPTICS_WAKE_GESTURES
-	if (rmi4_data->wake_gesture_enabled == 1 && touch_count == 1 && new_finger_pressed) {
-		unsigned long newJiffies = jiffies;
-
-		if ((newJiffies - oldJiffies) < 50) {
-		
-			tsp_debug_info(true, &rmi4_data->i2c_client->dev,
-					"[%d][W] Wake gesture\n", finger);
-		
-			input_report_key(rmi4_data->input_dev, KEY_POWER, 1);
-			input_sync(rmi4_data->input_dev);
-			msleep(10);
-			input_report_key(rmi4_data->input_dev, KEY_POWER, 0);
-			input_sync(rmi4_data->input_dev);
-		}
-		oldJiffies = newJiffies;
+	if (touch_count == 1 && new_finger_pressed) {
+		if (rmi4_data->skip_wake_press)
+			rmi4_data->skip_wake_press = false;
+		else
+			synaptics_rmi4_wake_gesture_tap(rmi4_data);
 	}
 #endif
 
@@ -1669,6 +1765,23 @@ static irqreturn_t synaptics_rmi4_irq(int irq, void *data)
 	struct synaptics_rmi4_data *rmi4_data = data;
 	const struct synaptics_rmi4_platform_data *pdata = rmi4_data->board;
 
+#ifdef CONFIG_TOUCHSCREEN_SYNAPTICS_WAKE_GESTURES
+	/* Keep a system woken by this interrupt up until the taps are read. */
+	if (rmi4_data->wake_gesture_enabled && rmi4_data->screen_off)
+		pm_wakeup_event(&rmi4_data->i2c_client->dev, WAKE_GESTURE_HOLD_MS);
+
+	/*
+	 * The tap that woke the system may have ended before the sensor is
+	 * read after resume. Count the waking interrupt as that tap and skip a
+	 * press read in the same burst.
+	 */
+	if (rmi4_data->wake_irq_armed && !rmi4_data->wake_tap_counted) {
+		rmi4_data->wake_tap_counted = true;
+		rmi4_data->skip_wake_press = true;
+		synaptics_rmi4_wake_gesture_tap(rmi4_data);
+	}
+#endif
+
 	do {
 		retval = synaptics_rmi4_sensor_report(rmi4_data);
 		if (retval < 0) {
@@ -1683,6 +1796,9 @@ static irqreturn_t synaptics_rmi4_irq(int irq, void *data)
 	} while (!gpio_get_value(pdata->gpio));
 
 out:
+#ifdef CONFIG_TOUCHSCREEN_SYNAPTICS_WAKE_GESTURES
+	rmi4_data->skip_wake_press = false;
+#endif
 	return IRQ_HANDLED;
 }
 
@@ -4142,6 +4258,7 @@ static int synaptics_rmi4_setup_drv_data(struct i2c_client *client)
 	rmi4_data->irq_enabled = false;
 	rmi4_data->tsp_probe = false;
 	rmi4_data->wake_gesture_enabled = 0;
+	spin_lock_init(&rmi4_data->wake_gesture_lock);
 	rmi4_data->rebootcount = 0;
 	rmi4_data->panel_revision = rmi4_data->board->panel_revision;
 	rmi4_data->i2c_read = synaptics_rmi4_i2c_read;
@@ -4314,6 +4431,14 @@ err_tsp_reboot:
 		rmi4_data->register_cb(&rmi4_data->callbacks);
 	}
 #endif
+#ifdef CONFIG_TOUCHSCREEN_SYNAPTICS_WAKE_GESTURES
+	device_init_wakeup(&client->dev, true);
+	rmi4_data->fb_notif.notifier_call = synaptics_rmi4_fb_notifier_cb;
+	if (fb_register_client(&rmi4_data->fb_notif))
+		tsp_debug_err(true, &client->dev,
+				"%s: Failed to register the fb notifier\n", __func__);
+#endif
+
 	/* for blocking to be excuted open function until probing */
 	rmi4_data->tsp_probe = true;
 
@@ -4385,6 +4510,11 @@ static int synaptics_rmi4_remove(struct i2c_client *client)
 	rmi = &(rmi4_data->rmi4_mod_info);
 #ifdef CONFIG_HAS_EARLYSUSPEND
 	unregister_early_suspend(&rmi4_data->early_suspend);
+#endif
+#ifdef CONFIG_TOUCHSCREEN_SYNAPTICS_WAKE_GESTURES
+	fb_unregister_client(&rmi4_data->fb_notif);
+	synaptics_rmi4_disarm_wake_gesture(rmi4_data);
+	device_init_wakeup(&client->dev, false);
 #endif
 	synaptics_rmi4_irq_enable(rmi4_data, false);
 
@@ -4744,7 +4874,8 @@ static int synaptics_rmi4_suspend(struct device *dev)
 
 	mutex_lock(&rmi4_data->input_dev->mutex);
 
-	if (rmi4_data->input_dev->users) {
+	if (rmi4_data->input_dev->users &&
+			!synaptics_rmi4_arm_wake_gesture(rmi4_data)) {
 #ifdef USE_SENSOR_SLEEP
 		if (rmi4_data->use_deepsleep)
 			synaptics_rmi4_sensor_sleep(rmi4_data);
@@ -4775,7 +4906,8 @@ static int synaptics_rmi4_resume(struct device *dev)
 
 	mutex_lock(&rmi4_data->input_dev->mutex);
 
-	if (rmi4_data->input_dev->users) {
+	if (!synaptics_rmi4_disarm_wake_gesture(rmi4_data) &&
+			rmi4_data->input_dev->users) {
 #ifdef USE_SENSOR_SLEEP
 		if (rmi4_data->use_deepsleep) {
 			synaptics_rmi4_sensor_wake(rmi4_data);
