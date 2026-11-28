@@ -2529,6 +2529,68 @@ _dhd_wlfc_packet_request(dhd_pub_t *dhd, uint8* value)
 	return BCME_OK;
 }
 
+/* Smallest value length that the parser reads for a TLV type */
+static uint8
+_dhd_wlfc_tlv_min_len(dhd_pub_t *dhd, uint8 type)
+{
+	uint8 seq_len = 0;
+
+	if (WLFC_GET_REUSESEQ(dhd->wlfc_mode))
+		seq_len = WLFC_CTL_VALUE_LEN_SEQ;
+
+	switch (type) {
+	case WLFC_CTL_TYPE_TXSTATUS:
+		return WLFC_CTL_VALUE_LEN_TXSTATUS + seq_len;
+	case WLFC_CTL_TYPE_COMP_TXSTATUS:
+		/* status, optional sequence, packet count */
+		return WLFC_CTL_VALUE_LEN_TXSTATUS + seq_len + 1;
+	case WLFC_CTL_TYPE_FIFO_CREDITBACK:
+		return WLFC_CTL_VALUE_LEN_FIFO_CREDITBACK;
+	case WLFC_CTL_TYPE_MAC_REQUEST_CREDIT:
+		return WLFC_CTL_VALUE_LEN_REQUEST_CREDIT;
+	case WLFC_CTL_TYPE_MAC_REQUEST_PACKET:
+		return WLFC_CTL_VALUE_LEN_REQUEST_PACKET;
+	case WLFC_CTL_TYPE_MAC_OPEN:
+	case WLFC_CTL_TYPE_MAC_CLOSE:
+		return WLFC_CTL_VALUE_LEN_MAC;
+	case WLFC_CTL_TYPE_MACDESC_ADD:
+	case WLFC_CTL_TYPE_MACDESC_DEL:
+		return WLFC_CTL_VALUE_LEN_MACDESC;
+	case WLFC_CTL_TYPE_TRANS_ID:
+		return WLFC_CTL_TRANS_ID_LEN;
+	case WLFC_CTL_TYPE_INTERFACE_OPEN:
+	case WLFC_CTL_TYPE_INTERFACE_CLOSE:
+		return WLFC_CTL_VALUE_LEN_INTERFACE;
+	case WLFC_CTL_TYPE_HOST_REORDER_RXPKTS:
+		return WLHOST_REORDERDATA_LEN;
+	default:
+		return 0;
+	}
+}
+
+/* Check that the TLVs fill the header exactly and are long enough to parse */
+static int
+_dhd_wlfc_check_tlvs(dhd_pub_t *dhd, uint8 *buf, uint16 buf_len)
+{
+	uint16 off = 0;
+	uint8 type, len;
+
+	while (off < buf_len) {
+		type = buf[off];
+		if (type == WLFC_CTL_TYPE_FILLER) {
+			off += 1;
+			continue;
+		}
+		if (buf_len - off < 2)
+			return BCME_BADLEN;
+		len = buf[off + 1];
+		if (len > buf_len - off - 2 || len < _dhd_wlfc_tlv_min_len(dhd, type))
+			return BCME_BADLEN;
+		off += 2 + len;
+	}
+	return BCME_OK;
+}
+
 static void
 _dhd_wlfc_reorderinfo_indicate(uint8 *val, uint8 len, uchar *info_buf, uint *info_len)
 {
@@ -2684,6 +2746,14 @@ dhd_wlfc_parse_header_info(dhd_pub_t *dhd, void* pktbuf, int tlv_hdr_len, uchar 
 	}
 
 	tmpbuf = (uint8*)PKTDATA(dhd->osh, pktbuf);
+
+	if (_dhd_wlfc_check_tlvs(dhd, tmpbuf, remainder) != BCME_OK) {
+		DHD_ERROR(("%s: malformed flow control header\n", __FUNCTION__));
+		if (wlfc)
+			wlfc->stats.tlv_parse_failed++;
+		dhd_os_wlfc_unblock(dhd);
+		return BCME_BADLEN;
+	}
 
 	if (remainder) {
 		while ((processed < (WLFC_MAX_PENDING_DATALEN * 2)) && (remainder > 0)) {
