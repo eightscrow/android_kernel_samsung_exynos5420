@@ -4782,7 +4782,7 @@ static int synaptics_rmi4_resume(struct device *dev)
 		} else
 #endif
 		{
-			if (synaptics_rmi4_start_device(rmi4_data))
+			if (synaptics_rmi4_start_device(rmi4_data) < 0)
 				tsp_debug_err(true, &rmi4_data->i2c_client->dev,
 						"%s: Failed to start device\n", __func__);
 		}
