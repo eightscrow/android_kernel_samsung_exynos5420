@@ -186,6 +186,7 @@ void add_roam_cache(wl_bss_info_t *bi)
 {
 	int i;
 	uint8 channel;
+	uint8 ssid_len = MIN(bi->SSID_len, DOT11_MAX_SSID_LEN);
 
 #if defined(CUSTOMER_HW4) && defined(WES_SUPPORT)
 	if (roamscan_mode == ROAMSCAN_MODE_WES)
@@ -196,21 +197,21 @@ void add_roam_cache(wl_bss_info_t *bi)
 		return;
 
 	for (i = 0; i < n_roam_cache; i++) {
-		if ((roam_cache[i].ssid_len == bi->SSID_len) &&
+		if ((roam_cache[i].ssid_len == ssid_len) &&
 			(roam_cache[i].chanspec == bi->chanspec) &&
-			(memcmp(roam_cache[i].ssid, bi->SSID, bi->SSID_len) == 0)) {
+			(memcmp(roam_cache[i].ssid, bi->SSID, ssid_len) == 0)) {
 			/* identical one found, just return */
 			return;
 		}
 	}
 
-	roam_cache[n_roam_cache].ssid_len = bi->SSID_len;
+	roam_cache[n_roam_cache].ssid_len = ssid_len;
 	channel = (bi->ctl_ch == 0) ? CHSPEC_CHANNEL(bi->chanspec) : bi->ctl_ch;
 	WL_DBG(("CHSPEC 0x%X %d, CTL %d\n",
 		bi->chanspec, CHSPEC_CHANNEL(bi->chanspec), bi->ctl_ch));
 	roam_cache[n_roam_cache].chanspec =
 		(channel <= CH_MAX_2G_CHANNEL ? band2G : band5G) | band_bw | channel;
-	memcpy(roam_cache[n_roam_cache].ssid, bi->SSID, bi->SSID_len);
+	memcpy(roam_cache[n_roam_cache].ssid, bi->SSID, ssid_len);
 
 	n_roam_cache++;
 }
