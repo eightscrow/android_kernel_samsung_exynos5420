@@ -9762,6 +9762,30 @@ wl_notify_pfn_status(struct bcm_cfg80211 *cfg, bcm_struct_cfgdev *cfgdev,
 }
 #endif /* PNO_SUPPORT */
 
+/* Drop the records of a firmware scan result list that do not fit in it */
+static void
+wl_trim_scan_results(struct wl_scan_results *list, u32 bufsize)
+{
+	struct wl_bss_info *bi = list->bss_info;
+	u32 used = WL_SCAN_RESULTS_FIXED_SIZE;
+	u32 bi_length;
+	u32 i;
+
+	for (i = 0; i < list->count && i < WL_AP_MAX; i++) {
+		if (bufsize - used < sizeof(*bi))
+			break;
+		bi_length = dtoh32(bi->length);
+		if (bi_length < sizeof(*bi) || bi_length > bufsize - used)
+			break;
+		used += bi_length;
+		bi = (struct wl_bss_info *)((u8 *)bi + bi_length);
+	}
+	if (i < list->count && i < WL_AP_MAX) {
+		WL_ERR(("scan results: %d of %d records fit\n", i, list->count));
+		list->count = i;
+	}
+}
+
 static s32
 wl_notify_scan_status(struct bcm_cfg80211 *cfg, bcm_struct_cfgdev *cfgdev,
 	const wl_event_msg_t *e, void *data)
@@ -9807,6 +9831,7 @@ wl_notify_scan_status(struct bcm_cfg80211 *cfg, bcm_struct_cfgdev *cfgdev,
 	bss_list->buflen = dtoh32(bss_list->buflen);
 	bss_list->version = dtoh32(bss_list->version);
 	bss_list->count = dtoh32(bss_list->count);
+	wl_trim_scan_results(bss_list, len);
 
 	err = wl_inform_bss(cfg);
 
