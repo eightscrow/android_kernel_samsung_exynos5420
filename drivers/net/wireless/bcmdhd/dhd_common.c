@@ -1346,6 +1346,10 @@ wl_host_event(dhd_pub_t *dhd_pub, int *ifidx, void *pktdata, size_t pktlen,
 	switch (type) {
 #ifdef PROP_TXSTATUS
 	case WLC_E_FIFO_CREDIT_MAP:
+		if (datalen < AC_COUNT + 2) {
+			DHD_ERROR(("%s: short credit map event\n", __FUNCTION__));
+			return (BCME_BADLEN);
+		}
 		if (dhd_wlfc_enable(dhd_pub) != BCME_OK) {
 			DHD_ERROR(("%s: dhd_wlfc_enable failed\n", __FUNCTION__));
 			return (BCME_ERROR);
@@ -1364,6 +1368,11 @@ wl_host_event(dhd_pub_t *dhd_pub, int *ifidx, void *pktdata, size_t pktlen,
 
 	case WLC_E_IF: {
 		struct wl_event_data_if *ifevent = (struct wl_event_data_if *)event_data;
+
+		if (datalen < sizeof(struct wl_event_data_if)) {
+			DHD_ERROR(("%s: short WLC_E_IF event\n", __FUNCTION__));
+			return (BCME_BADLEN);
+		}
 
 		/* Ignore the event if NOIF is set */
 		if (ifevent->reserved & WLC_E_IF_FLAGS_BSSCFG_NOIF) {
