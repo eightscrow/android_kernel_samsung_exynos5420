@@ -10907,6 +10907,7 @@ static s32 wl_notify_escan_complete(struct bcm_cfg80211 *cfg,
 		return err;
 	}
 
+	spin_lock_irqsave(&cfg->cfgdrv_lock, flags);
 	if (cfg->scan_request) {
 		dev = bcmcfg_to_prmry_ndev(cfg);
 #if defined(WL_ENABLE_P2P_IF)
@@ -10920,6 +10921,7 @@ static s32 wl_notify_escan_complete(struct bcm_cfg80211 *cfg,
 				ndev, bcmcfg_to_prmry_ndev(cfg)));
 		dev = ndev;
 	}
+	spin_unlock_irqrestore(&cfg->cfgdrv_lock, flags);
 	if (fw_abort && !in_atomic())
 		wl_cfg80211_scan_abort(cfg);
 	if (timer_pending(&cfg->scan_timeout))
