@@ -532,20 +532,21 @@ void cpufreq_task_times_remove_uids(uid_t uid_start, uid_t uid_end)
 	struct uid_entry *uid_entry;
 	struct hlist_node *node, *tmp;
 	unsigned long flags;
+	unsigned int bkt;
 
-	spin_lock_irqsave(&uid_lock, flags);
-
-	for (; uid_start <= uid_end; uid_start++) {
-		hash_for_each_possible_safe(uid_hash_table, uid_entry, node,
-			tmp, hash, uid_start) {
-			if (uid_start == uid_entry->uid) {
+	/* One bucket per lock hold, as the tick takes the same lock. */
+	for (bkt = 0; bkt < HASH_SIZE(uid_hash_table); bkt++) {
+		spin_lock_irqsave(&uid_lock, flags);
+		hlist_for_each_entry_safe(uid_entry, node, tmp,
+					  &uid_hash_table[bkt], hash) {
+			if (uid_entry->uid >= uid_start &&
+			    uid_entry->uid <= uid_end) {
 				hash_del_rcu(&uid_entry->hash);
 				call_rcu(&uid_entry->rcu, uid_entry_reclaim);
 			}
 		}
+		spin_unlock_irqrestore(&uid_lock, flags);
 	}
-
-	spin_unlock_irqrestore(&uid_lock, flags);
 }
 
 void cpufreq_times_record_transition(struct cpufreq_freqs *freq)
