@@ -422,7 +422,7 @@ static u32 sipc_hdr_multifmt_length(struct io_device *iod,
 static int sipc5_hdr_parse(struct io_device *iod, struct sk_buff *skb)
 {
 	struct sipc5_link_hdr *sipc5h = (struct sipc5_link_hdr *)skb->data;
-	unsigned hdr_len;
+	unsigned hdr_len, pkt_len;
 
 	/* First frame - remove SIPC5 header */
 	if (unlikely(skb->len < SIPC5_HDR_LEN)) {
@@ -438,7 +438,12 @@ static int sipc5_hdr_parse(struct io_device *iod, struct sk_buff *skb)
 		mif_err("SIPC5 short frame(%u)%s\n", skb->len, iod->name);
 		return -EBADMSG;
 	}
-	skb_trim(skb, sipc5_get_packet_len(sipc5h)); /* remove pad */
+	pkt_len = sipc5_get_packet_len(sipc5h);
+	if (unlikely(pkt_len < hdr_len)) {
+		mif_err("SIPC5 wrong len(%u)%s\n", pkt_len, iod->name);
+		return -EBADMSG;
+	}
+	skb_trim(skb, pkt_len); /* remove pad */
 	skbpriv(skb)->sipch = (void *)skb->data;
 	skb_pull_inline(skb, hdr_len);
 
@@ -594,6 +599,11 @@ static int sipc5_recv_multipacket_to_each_skb(struct io_device *iod,
 		skb_pull_inline(skb_in, temp);
 		hdr->frag_len += temp;
 		hdr->len = sipc5_get_packet_len(sipc_hdr);
+		if (unlikely(hdr->len < hdr_len)) {
+			mif_err("SIPC5 wrong len(%u) %s\n", hdr->len, ld->name);
+			ret = -EBADMSG;
+			goto exit;
+		}
 
 		/* TODO: SIPC5 raw packet was send to network stack, we should
 		 * make a IP packet into a skb */
@@ -680,6 +690,12 @@ next_frame:
 		goto exit;
 	}
 	pkt_len = sipc5_get_packet_len(sipc_hdr); /* Packet length */
+	if (unlikely(pkt_len < hdr_len)) {
+		mif_err("SIPC5 wrong len(%u) %s\n", pkt_len, ld->name);
+		dev_kfree_skb_any(skb);
+		ret = -EBADMSG;
+		goto exit;
+	}
 	if (skb->len < pkt_len) {
 		/* data fragment - fragment skb or large RFS packets.
 		 * Save the SIPC5 header to iod's fragdata buffer and send
