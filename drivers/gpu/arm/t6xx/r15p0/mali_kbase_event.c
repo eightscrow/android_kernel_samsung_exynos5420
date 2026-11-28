@@ -40,11 +40,18 @@ static bool kbase_event_check_error(struct kbase_context *kctx, struct kbase_jd_
 		return false;
 	}
 
-	mm  = katom->kctx->process_mm;
+	rcu_read_lock();
+	mm = rcu_dereference(katom->kctx->process_mm);
+	if (!mm) {
+		rcu_read_unlock();
+		return true;
+	}
+
 	pgd = pgd_offset(mm, (unsigned long)&katom->completed);
 	if (pgd_none(*pgd) || pgd_bad(*pgd)) {
+		rcu_read_unlock();
 		printk("Abnormal katom\n");
-		printk("katom->kctx: 0x%p, katom->kctx->tgid: %d, katom->kctx->process_mm: 0x%p, pgd: 0x%px\n", katom->kctx, katom->kctx->tgid, katom->kctx->process_mm, pgd);
+		printk("katom->kctx: 0x%p, katom->kctx->tgid: %d, katom->kctx->process_mm: 0x%p, pgd: 0x%px\n", katom->kctx, katom->kctx->tgid, mm, pgd);
 		return false;
 	}
 
@@ -52,12 +59,14 @@ static bool kbase_event_check_error(struct kbase_context *kctx, struct kbase_jd_
 	if (katom->completed.lock.dep_map.key) {
 		pgd = pgd_offset(mm, (unsigned long)&katom->completed.lock.dep_map.key);
 		if (pgd_none(*pgd) || pgd_bad(*pgd)) {
+			rcu_read_unlock();
 			printk("Abnormal katom 2\n");
-			printk("katom->kctx: 0x%p, katom->kctx->tgid: %d, katom->kctx->process_mm: 0x%p, pgd: 0x%px\n", katom->kctx, katom->kctx->tgid, katom->kctx->process_mm, pgd);
+			printk("katom->kctx: 0x%p, katom->kctx->tgid: %d, katom->kctx->process_mm: 0x%p, pgd: 0x%px\n", katom->kctx, katom->kctx->tgid, mm, pgd);
 			return false;
 		}
 	}
 #endif
+	rcu_read_unlock();
 
 	return true;
 }

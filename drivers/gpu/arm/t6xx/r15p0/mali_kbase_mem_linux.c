@@ -2542,6 +2542,7 @@ static void kbasep_os_process_page_usage_drain(struct kbase_context *kctx)
 	add_mm_counter(mm, MM_FILEPAGES, -pages);
 	spin_unlock(&mm->page_table_lock);
 #endif
+	mmdrop(mm);
 }
 
 static void kbase_special_vm_close(struct vm_area_struct *vma)
@@ -2558,6 +2559,9 @@ static const struct vm_operations_struct kbase_vm_special_ops = {
 
 static int kbase_tracking_page_setup(struct kbase_context *kctx, struct vm_area_struct *vma)
 {
+	if (vma_pages(vma) != 1)
+		return -EINVAL;
+
 	/* check that this is the only tracking page */
 	spin_lock(&kctx->mm_update_lock);
 	if (rcu_dereference_protected(kctx->process_mm, lockdep_is_held(&kctx->mm_update_lock))) {
@@ -2565,6 +2569,8 @@ static int kbase_tracking_page_setup(struct kbase_context *kctx, struct vm_area_
 		return -EFAULT;
 	}
 
+	/* Released in kbasep_os_process_page_usage_drain() */
+	atomic_inc(&current->mm->mm_count);
 	rcu_assign_pointer(kctx->process_mm, current->mm);
 
 	spin_unlock(&kctx->mm_update_lock);

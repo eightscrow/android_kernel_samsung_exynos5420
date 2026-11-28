@@ -2006,12 +2006,24 @@ out_unlocked:
 
 void kbase_jit_free(struct kbase_context *kctx, struct kbase_va_region *reg)
 {
+	struct mm_struct *mm;
+
+	rcu_read_lock();
+	mm = rcu_dereference(kctx->process_mm);
+	if (mm)
+		atomic_inc(&mm->mm_count);
+	rcu_read_unlock();
+
 	/* The physical backing of memory in the pool is always reclaimable */
-	down_read(&kctx->process_mm->mmap_sem);
+	if (mm)
+		down_read(&mm->mmap_sem);
 	kbase_gpu_vm_lock(kctx);
 	kbase_mem_evictable_make(reg->gpu_alloc);
 	kbase_gpu_vm_unlock(kctx);
-	up_read(&kctx->process_mm->mmap_sem);
+	if (mm) {
+		up_read(&mm->mmap_sem);
+		mmdrop(mm);
+	}
 
 	mutex_lock(&kctx->jit_evict_lock);
 	list_move(&reg->jit_node, &kctx->jit_pool_head);
