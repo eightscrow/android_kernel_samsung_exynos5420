@@ -1257,7 +1257,6 @@ int
 is_wlc_event_frame(void *pktdata, wl_event_msg_t *event, uint pktlen)
 {
 	uint32 datalen;
-	uint evlen;
 	uint16 subtype, usr_subtype;
 	bcm_event_t *pvt_data = (bcm_event_t *)pktdata;
 
@@ -1280,8 +1279,7 @@ is_wlc_event_frame(void *pktdata, wl_event_msg_t *event, uint pktlen)
 	}
 
 	datalen = ntoh32_ua((void *)&pvt_data->event.datalen);
-	evlen = datalen + sizeof(bcm_event_t);
-	if (evlen > pktlen) {
+	if (datalen > pktlen - sizeof(bcm_event_t)) {
 		return (BCME_BADLEN);
 	}
 
@@ -1340,11 +1338,10 @@ wl_host_event(dhd_pub_t *dhd_pub, int *ifidx, void *pktdata, size_t pktlen,
 	status = ntoh32_ua((void *)&event->status);
 
 	datalen = ntoh32_ua((void *)&event->datalen);
-	evlen = datalen + sizeof(bcm_event_t);
-
-	if (evlen > pktlen) {
+	if (datalen > pktlen - sizeof(bcm_event_t)) {
 		return (BCME_ERROR);
 	}
+	evlen = datalen + sizeof(bcm_event_t);
 
 	switch (type) {
 #ifdef PROP_TXSTATUS
