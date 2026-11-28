@@ -893,6 +893,30 @@ err_out_kobj_put:
 }
 
 
+/* Android reads the policies from /sys/devices/system/cpu/cpufreq/policyN. */
+static struct cpumask cpufreq_policy_links;
+
+static void cpufreq_add_policy_link(struct cpufreq_policy *policy)
+{
+	char name[16];
+
+	snprintf(name, sizeof(name), "policy%u", policy->cpu);
+	if (sysfs_create_link(cpufreq_global_kobject, &policy->kobj, name))
+		printk(KERN_WARNING "cpufreq: cannot link %s\n", name);
+	else
+		cpumask_set_cpu(policy->cpu, &cpufreq_policy_links);
+}
+
+static void cpufreq_remove_policy_link(struct cpufreq_policy *policy)
+{
+	char name[16];
+
+	if (!cpumask_test_and_clear_cpu(policy->cpu, &cpufreq_policy_links))
+		return;
+	snprintf(name, sizeof(name), "policy%u", policy->cpu);
+	sysfs_remove_link(cpufreq_global_kobject, name);
+}
+
 /**
  * cpufreq_add_dev - add a CPU device
  *
@@ -997,6 +1021,7 @@ static int cpufreq_add_dev(struct device *dev, struct subsys_interface *sif)
 		goto err_out_unregister;
 
 	cpufreq_times_create_policy(policy);
+	cpufreq_add_policy_link(policy);
 
 	unlock_policy_rwsem_write(cpu);
 
@@ -1129,6 +1154,7 @@ static int __cpufreq_remove_dev(struct device *dev, struct subsys_interface *sif
 	if (cpufreq_driver->target)
 		__cpufreq_governor(data, CPUFREQ_GOV_STOP);
 
+	cpufreq_remove_policy_link(data);
 	kobj = &data->kobj;
 	cmp = &data->kobj_unregister;
 	unlock_policy_rwsem_write(cpu);
