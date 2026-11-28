@@ -11946,6 +11946,10 @@ wl_enq_event(struct bcm_cfg80211 *cfg, struct net_device *ndev, u32 event,
 	data_len = 0;
 	if (data)
 		data_len = ntoh32(msg->datalen);
+	if (data_len > WLC_IOCTL_MAXLEN) {
+		WL_ERR(("event %u data too long: %u\n", event, data_len));
+		return -EINVAL;
+	}
 	evtq_size = sizeof(struct wl_event_q) + data_len;
 	aflags = (in_atomic()) ? GFP_ATOMIC : GFP_KERNEL;
 	e = kzalloc(evtq_size, aflags);
