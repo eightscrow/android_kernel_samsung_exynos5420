@@ -8041,6 +8041,12 @@ static s32 wl_inform_single_bss(struct bcm_cfg80211 *cfg, struct wl_bss_info *bi
 		WL_DBG(("Beacon is larger than buffer. Discarding\n"));
 		return err;
 	}
+	if (unlikely(bi->SSID_len > DOT11_MAX_SSID_LEN ||
+		dtoh16(bi->ie_offset) > dtoh32(bi->length) ||
+		dtoh32(bi->ie_length) > dtoh32(bi->length) - dtoh16(bi->ie_offset))) {
+		WL_ERR(("Malformed bss_info record. Discarding\n"));
+		return err;
+	}
 	aflags = (in_atomic()) ? GFP_ATOMIC : GFP_KERNEL;
 	notif_bss_info = kzalloc(sizeof(*notif_bss_info) + sizeof(*mgmt)
 		- sizeof(u8) + WL_BSS_INFO_MAX, aflags);
@@ -9461,6 +9467,14 @@ static s32 wl_update_bss_info(struct bcm_cfg80211 *cfg, struct net_device *ndev,
 		if (memcmp(bi->BSSID.octet, curbssid, ETHER_ADDR_LEN)) {
 			WL_ERR(("Bssid doesn't match\n"));
 			err = -EIO;
+			goto update_bss_info_out;
+		}
+		if (dtoh32(bi->length) > WL_EXTRA_BUF_MAX - 4 ||
+			dtoh16(bi->ie_offset) > dtoh32(bi->length) ||
+			dtoh32(bi->ie_length) >
+			dtoh32(bi->length) - dtoh16(bi->ie_offset)) {
+			WL_ERR(("Malformed bss_info record\n"));
+			err = -EINVAL;
 			goto update_bss_info_out;
 		}
 		err = wl_inform_single_bss(cfg, bi, roam);
