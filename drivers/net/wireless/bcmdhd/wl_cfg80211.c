@@ -10974,6 +10974,11 @@ static s32 wl_escan_handler(struct bcm_cfg80211 *cfg, bcm_struct_cfgdev *cfgdev,
 			WL_ERR(("Invalid escan result (NULL pointer)\n"));
 			goto exit;
 		}
+		if ((ntoh32(e->datalen) < WL_ESCAN_RESULTS_FIXED_SIZE) ||
+		    (dtoh32(escan_result->buflen) > ntoh32(e->datalen))) {
+			WL_ERR(("Invalid escan event len:%d\n", ntoh32(e->datalen)));
+			goto exit;
+		}
 		if ((dtoh32(escan_result->buflen) > ESCAN_BUF_SIZE) ||
 		    (dtoh32(escan_result->buflen) <
 			sizeof(wl_escan_result_t))) {
@@ -10993,6 +10998,14 @@ static s32 wl_escan_handler(struct bcm_cfg80211 *cfg, bcm_struct_cfgdev *cfgdev,
 		bi_length = dtoh32(bi->length);
 		if (bi_length != (dtoh32(escan_result->buflen) - WL_ESCAN_RESULTS_FIXED_SIZE)) {
 			WL_ERR(("Invalid bss_info length %d: ignoring\n", bi_length));
+			goto exit;
+		}
+		if ((bi->SSID_len > DOT11_MAX_SSID_LEN) ||
+		    (dtoh16(bi->ie_offset) > bi_length) ||
+		    (dtoh32(bi->ie_length) > bi_length - dtoh16(bi->ie_offset))) {
+			WL_ERR(("Invalid bss_info ssid len %d ie offset %d len %d\n",
+				bi->SSID_len, dtoh16(bi->ie_offset),
+				dtoh32(bi->ie_length)));
 			goto exit;
 		}
 		if (wl_escan_check_sync_id(status, escan_result->sync_id,
