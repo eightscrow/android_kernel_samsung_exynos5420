@@ -9,6 +9,7 @@
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software FoundatIon.
  */
+/* Modified for chagalllte on 2026-11-07. */
 
 /**
  * @file gpu_dvfs_api.c
@@ -324,8 +325,12 @@ int gpu_dvfs_clock_lock(gpu_dvfs_lock_command lock_command, gpu_dvfs_lock_type l
 
 		spin_unlock_irqrestore(&platform->gpu_dvfs_spinlock, flags);
 
-		if ((platform->min_lock > 0)&& (platform->cur_clock < platform->min_lock)
-						&& (platform->min_lock <= platform->max_lock))
+		/*
+		 * A max_lock of 0 means no cap. With a cap below the new floor,
+		 * gpu_check_target_clock() clamps the target to the cap.
+		 */
+		if ((platform->min_lock > 0) && (platform->cur_clock < platform->min_lock)
+				&& ((platform->max_lock == 0) || (platform->cur_clock < platform->max_lock)))
 			gpu_set_target_clk_vol(platform->min_lock, false);
 
 		GPU_LOG(DVFS_DEBUG, LSI_GPU_MIN_LOCK, lock_type, clock,
