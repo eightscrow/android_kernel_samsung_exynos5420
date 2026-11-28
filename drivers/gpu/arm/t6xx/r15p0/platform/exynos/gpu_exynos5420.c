@@ -9,6 +9,7 @@
  * it under the terms of the GNU General Public License version 2 as
  * published by the Free Software FoundatIon.
  */
+/* Modified for chagalllte on 2026-11-06. */
 
 /**
  * @file gpu_exynos5433.c
@@ -87,7 +88,7 @@ static gpu_attribute gpu_config_attributes[] = {
 #ifdef CONFIG_SUPPORT_WQXGA
 	{GPU_MIN_CLOCK, 100},
 	{GPU_MIN_CLOCK_LIMIT, 100},
-	{GPU_DVFS_START_CLOCK, 177},
+	{GPU_DVFS_START_CLOCK, 266},
 #else
 	{GPU_MIN_CLOCK, 100},
 	{GPU_MIN_CLOCK_LIMIT, 100},
