@@ -12,6 +12,7 @@
  * GNU General Public License for more details.
  *
  */
+/* Modified for chagalllte on 2026-11-09. */
 
 #ifndef __MODEM_PRJ_H__
 #define __MODEM_PRJ_H__
@@ -613,7 +614,11 @@ int sipc5_init_io_device(struct io_device *iod);
  */
 static inline int sipc5_start_valid(struct sipc5_link_hdr *hdr)
 {
-	return (hdr->cfg & SIPC5_HDR_CFG_START) == SIPC5_HDR_CFG_START;
+	if ((hdr->cfg & SIPC5_HDR_CFG_START) != SIPC5_HDR_CFG_START)
+		return 0;
+
+	/* A control field without the extension bit has no defined size */
+	return (hdr->cfg & SIPC5_HDR_EXT_MASK) != SIPC5_HDR_CTRL;
 }
 
 /**
