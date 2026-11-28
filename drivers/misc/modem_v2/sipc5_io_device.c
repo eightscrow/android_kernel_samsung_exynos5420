@@ -583,7 +583,7 @@ static struct io_device *get_frag_iod(struct io_device *iod,
 	struct header_data *hdr = &fragdata(iod, ld)->h_data;
 	struct sipc5_link_hdr *sipc5h = (struct sipc5_link_hdr *)hdr->hdr;
 
-	return (link_get_iod_with_channel(ld, sipc5h->ch)) ?: NULL;
+	return link_get_iod_with_channel(ld, sipc5h->ch) ?: iod;
 }
 
 /* TODO: It will be simplify without padding ... */
