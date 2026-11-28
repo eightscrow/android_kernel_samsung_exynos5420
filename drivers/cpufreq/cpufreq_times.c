@@ -462,7 +462,7 @@ void cpufreq_times_create_policy(struct cpufreq_policy *policy)
 	struct cpu_freqs *freqs;
 	void *tmp;
 
-	if (all_freqs[policy->cpu])
+	if (all_freqs[policy->cpu] || cpumask_empty(policy->related_cpus))
 		return;
 
 	table = cpufreq_frequency_get_table(policy->cpu);
@@ -472,6 +472,8 @@ void cpufreq_times_create_policy(struct cpufreq_policy *policy)
 	for (pos = table; pos->frequency != CPUFREQ_TABLE_END; pos++)
 		if (pos->frequency != CPUFREQ_ENTRY_INVALID)
 			count++;
+	if (!count)
+		return;
 
 	tmp =  kzalloc(sizeof(*freqs) + sizeof(freqs->freq_table[0]) * count,
 		       GFP_KERNEL);
