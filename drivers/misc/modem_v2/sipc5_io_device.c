@@ -713,8 +713,11 @@ send_next_stage:
 	mif_debug("end of packets\n");
 exit:
 	/* On error the caller still owns skb_in and frees it */
-	if (unlikely(ret < 0))
+	if (unlikely(ret < 0)) {
+		/* Drop the frame in progress and resync on the next one */
+		memset(hdr, 0x00, sizeof(struct header_data));
 		return ret;
+	}
 
 	/* free multipacket skb */
 	dev_kfree_skb_any(skb_in);
