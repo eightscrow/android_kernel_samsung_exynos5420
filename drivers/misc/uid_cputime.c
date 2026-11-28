@@ -1,6 +1,7 @@
 /* drivers/misc/uid_cputime.c
  *
  * Copyright (C) 2014 - 2015 Google, Inc.
+ * Modified for chagalllte on 2026-11-27.
  *
  * This software is licensed under the terms of the GNU General Public
  * License version 2, as published by the Free Software Foundation, and
@@ -142,7 +143,8 @@ static ssize_t uid_remove_write(struct file *file,
 	struct hlist_node *node, *tmp;
 	char uids[128];
 	char *start_uid, *end_uid = NULL;
-	long int uid_start = 0, uid_end = 0;
+	uid_t uid_start = 0, uid_end = 0;
+	unsigned long bkt;
 
 	if (count >= sizeof(uids))
 		count = sizeof(uids) - 1;
@@ -157,19 +159,17 @@ static ssize_t uid_remove_write(struct file *file,
 	if (!start_uid || !end_uid)
 		return -EINVAL;
 
-	if (kstrtol(start_uid, 10, &uid_start) != 0 ||
-		kstrtol(end_uid, 10, &uid_end) != 0) {
+	if (kstrtouint(start_uid, 10, &uid_start) != 0 ||
+		kstrtouint(end_uid, 10, &uid_end) != 0 ||
+		uid_start > uid_end) {
 		return -EINVAL;
 	}
 	mutex_lock(&uid_lock);
 
-	for (; uid_start <= uid_end; uid_start++) {
-		hash_for_each_possible_safe(hash_table, uid_entry, node, tmp,
-							hash, (uid_t)uid_start) {
-			if (uid_start == uid_entry->uid) {
-				hash_del(&uid_entry->hash);
-				kfree(uid_entry);
-			}
+	hash_for_each_safe(hash_table, bkt, node, tmp, uid_entry, hash) {
+		if (uid_entry->uid >= uid_start && uid_entry->uid <= uid_end) {
+			hash_del(&uid_entry->hash);
+			kfree(uid_entry);
 		}
 	}
 
