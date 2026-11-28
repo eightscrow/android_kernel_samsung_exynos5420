@@ -10337,7 +10337,9 @@ wl_notify_sched_scan_results(struct bcm_cfg80211 *cfg, struct net_device *ndev,
 	int channel_req = 0;
 	int band = 0;
 	struct wl_pfn_scanresults *pfn_result = (struct wl_pfn_scanresults *)data;
-	int n_pfn_results = pfn_result->count;
+	const u32 hdr_len = offsetof(wl_pfn_scanresults_t, netinfo);
+	u32 data_len = ntoh32(e->datalen);
+	u32 n_pfn_results;
 
 	WL_DBG(("Enter\n"));
 
@@ -10345,12 +10347,19 @@ wl_notify_sched_scan_results(struct bcm_cfg80211 *cfg, struct net_device *ndev,
 		WL_PNO(("Do Nothing %d\n", e->event_type));
 		return 0;
 	}
+	if (data_len < hdr_len) {
+		WL_ERR(("PFN net found event too short: %u\n", data_len));
+		return 0;
+	}
 	if (pfn_result->version != PFN_SCANRESULT_VERSION) {
 		WL_ERR(("Incorrect version %d, expected %d\n", pfn_result->version,
 		       PFN_SCANRESULT_VERSION));
 		return 0;
 	}
-	WL_PNO((">>> PFN NET FOUND event. count:%d \n", n_pfn_results));
+	n_pfn_results = pfn_result->count;
+	WL_PNO((">>> PFN NET FOUND event. count:%u \n", n_pfn_results));
+	if (n_pfn_results > (data_len - hdr_len) / sizeof(wl_pfn_net_info_t))
+		n_pfn_results = (data_len - hdr_len) / sizeof(wl_pfn_net_info_t);
 	if (n_pfn_results > 0) {
 		int i;
 
