@@ -12,6 +12,7 @@
  * Boston, MA  02110-1301, USA.
  *
  */
+/* Modified for chagalllte on 2026-11-09. */
 
 
 
@@ -108,6 +109,8 @@ struct kbase_aliased {
 struct kbase_mem_phy_alloc {
 	struct kref           kref; /* number of users of this alloc */
 	atomic_t              gpu_mappings;
+	/* number of kernel mappings; pages must not be freed while non-zero */
+	atomic_t              kernel_mappings;
 	size_t                nents; /* 0..N */
 	phys_addr_t           *pages; /* N elements, only 0..nents are valid */
 
@@ -180,6 +183,18 @@ static inline void kbase_mem_phy_alloc_gpu_unmapped(struct kbase_mem_phy_alloc *
 			pr_err("Mismatched %s:\n", __func__);
 			dump_stack();
 		}
+}
+
+static inline void
+kbase_mem_phy_alloc_kernel_mapped(struct kbase_mem_phy_alloc *alloc)
+{
+	atomic_inc(&alloc->kernel_mappings);
+}
+
+static inline void
+kbase_mem_phy_alloc_kernel_unmapped(struct kbase_mem_phy_alloc *alloc)
+{
+	WARN_ON(atomic_dec_return(&alloc->kernel_mappings) < 0);
 }
 
 void kbase_mem_kref_free(struct kref *kref);
@@ -375,6 +390,7 @@ static inline struct kbase_mem_phy_alloc *kbase_alloc_create(size_t nr_pages, en
 
 	kref_init(&alloc->kref);
 	atomic_set(&alloc->gpu_mappings, 0);
+	atomic_set(&alloc->kernel_mappings, 0);
 	alloc->nents = 0;
 	alloc->pages = (void *)(alloc + 1);
 	INIT_LIST_HEAD(&alloc->mappings);
