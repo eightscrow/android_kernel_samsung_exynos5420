@@ -611,6 +611,8 @@ static int sipc5_recv_multipacket_to_each_skb(struct io_device *iod,
 		memset(hdr, 0x00, sizeof(struct header_data));
 		goto next_frame;
 	}
+	if (!skb_in->len)
+		goto exit;
 
 	skb = skb_clone(skb_in, GFP_ATOMIC);
 	if (unlikely(!skb)) {
@@ -635,6 +637,9 @@ static int sipc5_recv_multipacket_to_each_skb(struct io_device *iod,
 	goto send_next_stage;
 
 next_frame:
+	if (!skb_in->len)
+		goto exit;
+
 	skb = skb_clone(skb_in, GFP_ATOMIC);
 	if (unlikely(!skb)) {
 		mif_err("rx skb clone fail\n");
@@ -653,6 +658,14 @@ next_frame:
 		ret = -EBADMSG;
 		goto exit;
 	}
+	hdr_len = sipc5_get_hdr_len(sipc_hdr);	/* Header length */
+	if (skb->len < hdr_len) {
+		/* The header continues in the next rx packet */
+		memcpy(hdr->hdr, skb->data, skb->len);
+		hdr->frag_len = skb->len;
+		dev_kfree_skb_any(skb);
+		goto exit;
+	}
 	pkt_len = sipc5_get_packet_len(sipc_hdr); /* Packet length */
 	if (skb->len < pkt_len) {
 		/* data fragment - fragment skb or large RFS packets.
@@ -660,7 +673,7 @@ next_frame:
 		 * data continuosly, then if frame was complete, clear the
 		 * fragdata buffer */
 		memset(hdr, 0x00, sizeof(struct header_data));
-		memcpy(hdr->hdr, skb->data, sipc5_get_hdr_len(sipc_hdr));
+		memcpy(hdr->hdr, skb->data, hdr_len);
 		hdr->len = pkt_len;
 		hdr->frag_len = skb->len;
 
@@ -682,17 +695,8 @@ send_next_stage:
 		goto exit;
 	}
 
-	if (skb_in->len) {
-		sipc_hdr = (struct sipc5_link_hdr *)skb_in->data;
-		hdr_len = sipc5_get_hdr_len(sipc_hdr);	/* Header length */
-		if (unlikely(skb_in->len < hdr_len)) {
-			memcpy(hdr->hdr, skb_in->data, skb_in->len);
-			hdr->frag_len = skb_in->len;
-			/* exit and conitune next rx packet */
-		} else {
-			goto next_frame;
-		}
-	}
+	if (skb_in->len)
+		goto next_frame;
 	mif_debug("end of packets\n");
 exit:
 	/* free multipacket skb */
