@@ -45,7 +45,7 @@ struct uid_entry {
 	struct hlist_node hash;
 	struct rcu_head rcu;
 	struct concurrent_times *concurrent_times;
-	u64 time_in_state[0];
+	atomic64_t time_in_state[0];
 };
 
 /**
@@ -204,8 +204,10 @@ static int uid_time_in_state_seq_show(struct seq_file *m, void *v)
 		if (max_state)
 			seq_printf(m, "%d:", uid_entry->uid);
 		for (i = 0; i < max_state; ++i) {
-			seq_printf(m, " %lu", (unsigned long)cputime_to_clock_t(
-					   uid_entry->time_in_state[i]));
+			u64 time = cputime64_to_clock_t(
+				atomic64_read(&uid_entry->time_in_state[i]));
+
+			seq_printf(m, " %llu", (unsigned long long)time);
 		}
 		if (max_state)
 			seq_putc(m, '\n');
@@ -230,7 +232,8 @@ static int concurrent_time_seq_show(struct seq_file *m, void *v,
 		seq_putc(m, ':');
 
 		for (i = 0; i < num_possible_cpus; ++i) {
-			u64 time = cputime_to_clock_t(atomic64_read(&times[i]));
+			u64 time =
+				cputime64_to_clock_t(atomic64_read(&times[i]));
 
 			seq_put_decimal_ull(m, ' ', time);
 		}
@@ -361,7 +364,7 @@ int proc_time_in_state_show(struct seq_file *m, struct pid_namespace *ns,
 	struct pid *pid, struct task_struct *p)
 {
 	unsigned int cpu, i;
-	cputime_t cputime;
+	u64 cputime;
 	unsigned long flags;
 	struct cpu_freqs *freqs;
 	struct cpu_freqs *last_freqs = NULL;
@@ -379,8 +382,9 @@ int proc_time_in_state_show(struct seq_file *m, struct pid_namespace *ns,
 			if (freqs->offset + i < p->max_state &&
 			    p->time_in_state)
 				cputime = p->time_in_state[freqs->offset + i];
-			seq_printf(m, "%u %lu\n", freqs->freq_table[i],
-				   (unsigned long)cputime_to_clock_t(cputime));
+			seq_printf(m, "%u %llu\n", freqs->freq_table[i],
+				   (unsigned long long)
+				   cputime64_to_clock_t(cputime));
 		}
 	}
 	spin_unlock_irqrestore(&task_time_in_state_lock, flags);
@@ -414,7 +418,7 @@ void cpufreq_acct_update_power(struct task_struct *p, cputime_t cputime)
 	spin_lock_irqsave(&uid_lock, flags);
 	uid_entry = find_or_register_uid_locked(uid);
 	if (uid_entry && state < uid_entry->max_state)
-		uid_entry->time_in_state[state] += cputime;
+		atomic64_add(cputime, &uid_entry->time_in_state[state]);
 	spin_unlock_irqrestore(&uid_lock, flags);
 
 	rcu_read_lock();
