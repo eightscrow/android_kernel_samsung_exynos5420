@@ -629,8 +629,17 @@ dhd_process_pkt_reorder_info(dhd_pub_t *dhd, uchar *reorder_info_buf, uint reord
 		return 0;
 	}
 
+	if (reorder_info_len < WLHOST_REORDERDATA_LEN) {
+		DHD_ERROR(("%s: short reorder info %d\n", __FUNCTION__, reorder_info_len));
+		*pkt_count = 1;
+		return 0;
+	}
+
 	flow_id = reorder_info_buf[WLHOST_REORDERDATA_FLOWID_OFFSET];
 	flags = reorder_info_buf[WLHOST_REORDERDATA_FLAGS_OFFSET];
+	max_idx = reorder_info_buf[WLHOST_REORDERDATA_MAXIDX_OFFSET];
+	cur_idx = reorder_info_buf[WLHOST_REORDERDATA_CURIDX_OFFSET];
+	exp_idx = reorder_info_buf[WLHOST_REORDERDATA_EXPIDX_OFFSET];
 
 	DHD_REORDER(("flow_id %d, flags 0x%02x, idx(%d, %d, %d)\n", flow_id, flags,
 		reorder_info_buf[WLHOST_REORDERDATA_CURIDX_OFFSET],
@@ -686,7 +695,6 @@ dhd_process_pkt_reorder_info(dhd_pub_t *dhd, uchar *reorder_info_buf, uint reord
 	/* all the other cases depend on the existance of the reorder struct for that flow id */
 	if (ptr == NULL) {
 		uint32 buf_size_alloc = sizeof(reorder_info_t);
-		max_idx = reorder_info_buf[WLHOST_REORDERDATA_MAXIDX_OFFSET];
 
 		buf_size_alloc += ((max_idx + 1) * sizeof(void*));
 		/* allocate space to hold the buffers, index etc */
@@ -704,6 +712,18 @@ dhd_process_pkt_reorder_info(dhd_pub_t *dhd, uchar *reorder_info_buf, uint reord
 		ptr->p = (void *)(ptr+1);
 		ptr->max_idx = max_idx;
 	}
+	/* indexes must lie in the ring that is (or will be) allocated */
+	if ((flags & WLHOST_REORDERDATA_NEW_HOLE) ?
+		(cur_idx > max_idx || exp_idx > max_idx) :
+		(exp_idx > ptr->max_idx ||
+		((flags & WLHOST_REORDERDATA_CURIDX_VALID) && cur_idx > ptr->max_idx))) {
+		DHD_ERROR(("%s: flow %d bad idx(%d, %d, %d), ring max %d\n", __FUNCTION__,
+			flow_id, cur_idx, exp_idx, max_idx, ptr->max_idx));
+		*pkt = cur_pkt;
+		*pkt_count = 1;
+		return 0;
+	}
+
 	if (flags & WLHOST_REORDERDATA_NEW_HOLE)  {
 		DHD_REORDER(("%s: new hole, so cleanup pending buffers\n", __FUNCTION__));
 		if (ptr->pend_pkts) {
@@ -711,17 +731,39 @@ dhd_process_pkt_reorder_info(dhd_pub_t *dhd, uchar *reorder_info_buf, uint reord
 				ptr->exp_idx, ptr->exp_idx);
 			ptr->pend_pkts = 0;
 		}
-		ptr->cur_idx = reorder_info_buf[WLHOST_REORDERDATA_CURIDX_OFFSET];
-		ptr->exp_idx = reorder_info_buf[WLHOST_REORDERDATA_EXPIDX_OFFSET];
-		ptr->max_idx = reorder_info_buf[WLHOST_REORDERDATA_MAXIDX_OFFSET];
+		if (max_idx != ptr->max_idx) {
+			/* the ring is empty here; resize it for the new window */
+			struct reorder_info *nptr;
+			uint32 old_size = sizeof(reorder_info_t) +
+				((ptr->max_idx + 1) * sizeof(void *));
+			uint32 new_size = sizeof(reorder_info_t) +
+				((max_idx + 1) * sizeof(void *));
+
+			nptr = (struct reorder_info *)MALLOC(dhd->osh, new_size);
+			if (nptr == NULL) {
+				DHD_ERROR(("%s: Malloc failed to resize flow %d\n",
+					__FUNCTION__, flow_id));
+				/* keep the old ring, pass this packet up unordered */
+				if (plast)
+					PKTSETNEXT(dhd->osh, plast, cur_pkt);
+				else
+					*pkt = cur_pkt;
+				*pkt_count = cnt + 1;
+				return 0;
+			}
+			bzero(nptr, new_size);
+			nptr->p = (void *)(nptr + 1);
+			nptr->max_idx = max_idx;
+			MFREE(dhd->osh, ptr, old_size);
+			dhd->reorder_bufs[flow_id] = ptr = nptr;
+		}
+		ptr->cur_idx = cur_idx;
+		ptr->exp_idx = exp_idx;
 		ptr->p[ptr->cur_idx] = cur_pkt;
 		ptr->pend_pkts++;
 		*pkt_count = cnt;
 	}
 	else if (flags & WLHOST_REORDERDATA_CURIDX_VALID) {
-		cur_idx = reorder_info_buf[WLHOST_REORDERDATA_CURIDX_OFFSET];
-		exp_idx = reorder_info_buf[WLHOST_REORDERDATA_EXPIDX_OFFSET];
-
 
 		if ((exp_idx == ptr->exp_idx) && (cur_idx != ptr->exp_idx)) {
 			/* still in the current hole */
@@ -804,8 +846,6 @@ dhd_process_pkt_reorder_info(dhd_pub_t *dhd, uchar *reorder_info_buf, uint reord
 	else {
 		uint8 end_idx;
 		/* no real packet but update to exp_seq...that means explicit window move */
-		exp_idx = reorder_info_buf[WLHOST_REORDERDATA_EXPIDX_OFFSET];
-
 		DHD_REORDER(("%s: move the window, cur_idx is %d, exp is %d, new exp is %d\n",
 			__FUNCTION__, ptr->cur_idx, ptr->exp_idx, exp_idx));
 		if (flags & WLHOST_REORDERDATA_FLUSH_ALL)
