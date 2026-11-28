@@ -361,6 +361,7 @@ typedef struct dhd_bus {
 	uint		rxglomfail;		/* Failed deglom attempts */
 	uint		rxglomframes;		/* Number of glom frames (superframes) */
 	uint		rxglompkts;		/* Number of packets from glom frames */
+	uint		rx_offchan_events;	/* Event frames off the event channel */
 	uint		f2rxhdrs;		/* Number of header reads */
 	uint		f2rxdata;		/* Number of frame data reads */
 	uint		f2txdata;		/* Number of f2 frame writes */
@@ -2749,6 +2750,7 @@ dhd_bus_dump(dhd_pub_t *dhdp, struct bcmstrbuf *strbuf)
 	            bus->fc_rcvd, bus->fc_xoff, bus->fc_xon);
 	bcm_bprintf(strbuf, "rxglomfail %u, rxglomframes %u, rxglompkts %u\n",
 	            bus->rxglomfail, bus->rxglomframes, bus->rxglompkts);
+	bcm_bprintf(strbuf, "rx_offchan_events %u\n", bus->rx_offchan_events);
 	bcm_bprintf(strbuf, "f2rx (hdrs/data) %u (%u/%u), f2tx %u f1regs %u\n",
 	            (bus->f2rxhdrs + bus->f2rxdata), bus->f2rxhdrs, bus->f2rxdata,
 	            bus->f2txdata, bus->f1regdata);
@@ -2818,6 +2820,7 @@ dhd_bus_clearcounts(dhd_pub_t *dhdp)
 #endif
 	bus->tx_sderrs = bus->fc_rcvd = bus->fc_xoff = bus->fc_xon = 0;
 	bus->rxglomfail = bus->rxglomframes = bus->rxglompkts = 0;
+	bus->rx_offchan_events = 0;
 	bus->f2rxhdrs = bus->f2rxdata = bus->f2txdata = bus->f1regdata = 0;
 }
 
@@ -4863,6 +4866,33 @@ int
 dhd_process_pkt_reorder_info(dhd_pub_t *dhd, uchar *reorder_info_buf, uint reorder_info_len,
 	void **pkt, uint32 *pkt_count);
 
+/*
+ * Firmware events (ETHER_TYPE_BRCM frames) are only genuine when the
+ * dongle sends them on the event channel; the same ethertype on the data
+ * channel can come from a wireless peer. Check a received frame, after its
+ * protocol header is pulled, against the SDIO channel it arrived on.
+ * Returns TRUE if it must not be delivered.
+ */
+static bool
+dhdsdio_rx_offchan_event(dhd_bus_t *bus, void *pkt, uint8 chan)
+{
+	struct ether_header *eh;
+
+	if (chan == SDPCM_EVENT_CHANNEL)
+		return FALSE;
+	if (PKTLEN(bus->dhd->osh, pkt) < ETHER_HDR_LEN)
+		return FALSE;
+	eh = (struct ether_header *)PKTDATA(bus->dhd->osh, pkt);
+	if (ntoh16(eh->ether_type) != ETHER_TYPE_BRCM)
+		return FALSE;
+
+	bus->rx_offchan_events++;
+	if (net_ratelimit())
+		DHD_ERROR(("%s: dropped event frame on channel %d, %u so far\n",
+			__FUNCTION__, chan, bus->rx_offchan_events));
+	return TRUE;
+}
+
 static uint8
 dhdsdio_rxglom(dhd_bus_t *bus, uint8 rxseq)
 {
@@ -5211,6 +5241,9 @@ dhdsdio_rxglom(dhd_bus_t *bus, uint8 rxseq)
 				PKTFREE(osh, pfirst, FALSE);
 				continue;
 			}
+			/* empty, not freed, to keep its reorder slot; dropped on delivery */
+			if (dhdsdio_rx_offchan_event(bus, pfirst, chan))
+				PKTSETLEN(osh, pfirst, 0);
 			if (reorder_info_len) {
 				uint32 free_buf_count;
 				void *ppfirst;
@@ -6000,6 +6033,9 @@ deliver:
 			bus->dhd->rx_errors++;
 			continue;
 		}
+		/* empty, not freed, to keep its reorder slot; dropped on delivery */
+		if (dhdsdio_rx_offchan_event(bus, pkt, chan))
+			PKTSETLEN(osh, pkt, 0);
 		if (reorder_info_len) {
 			/* Reordering info from the firmware */
 			dhd_process_pkt_reorder_info(bus->dhd, reorder_info_buf, reorder_info_len,
