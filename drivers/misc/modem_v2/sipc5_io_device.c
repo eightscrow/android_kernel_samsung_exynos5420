@@ -712,6 +712,10 @@ send_next_stage:
 		goto next_frame;
 	mif_debug("end of packets\n");
 exit:
+	/* On error the caller still owns skb_in and frees it */
+	if (unlikely(ret < 0))
+		return ret;
+
 	/* free multipacket skb */
 	dev_kfree_skb_any(skb_in);
 	return ret;
