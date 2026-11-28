@@ -226,7 +226,10 @@ static struct device_attribute attr_dm_state =
 #define MAX_RXDATA_SIZE		0x0E00	/* 4 * 1024 - 512 */
 static unsigned sipc5_get_packet_len(struct sipc5_link_hdr *hdr)
 {
-	return (hdr->cfg & SIPC5_HDR_EXT) ? *((u32 *)&hdr->len) : hdr->len;
+	/* Only the extended header has a 32-bit length field */
+	if ((hdr->cfg & SIPC5_HDR_EXT_MASK) == SIPC5_HDR_EXT)
+		return *((u32 *)&hdr->len);
+	return hdr->len;
 }
 
 #if 0
