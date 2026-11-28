@@ -230,8 +230,6 @@ static int lowmem_shrink(struct shrinker *s, struct shrink_control *sc)
 		if (time_before_eq(jiffies, lowmem_deathpending_timeout)) {
 			if (test_task_flag(tsk, TIF_MEMDIE)) {
 				rcu_read_unlock();
-				/* give the system time to free up the memory */
-				msleep_interruptible(20);
 				mutex_unlock(&scan_mutex);
 				return 0;
 			}
@@ -297,9 +295,6 @@ static int lowmem_shrink(struct shrinker *s, struct shrink_control *sc)
 			dump_tasks_info();
 		}
 #endif
-		/* give the system time to free up the memory */
-		msleep_interruptible(20);
-
 		if(reclaim_state)
 			reclaim_state->reclaimed_slab += selected_tasksize;
 	} else
@@ -308,6 +303,14 @@ static int lowmem_shrink(struct shrinker *s, struct shrink_control *sc)
 	lowmem_print(4, "lowmem_shrink %lu, %x, return %d\n",
 		     sc->nr_to_scan, sc->gfp_mask, rem);
 	mutex_unlock(&scan_mutex);
+
+	/*
+	 * Give the victim time to exit, but only in the context that
+	 * killed it and without the scan mutex held, so that other
+	 * reclaimers are not blocked behind the sleep.
+	 */
+	if (selected)
+		msleep_interruptible(20);
 	return rem;
 }
 
